@@ -6,6 +6,11 @@ struct PhodoApp: App {
     @State private var store = AppStore()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // pull-to-refresh shows the cat circle (CatRefresh.swift), so hide the grey spinner
+        UIRefreshControl.appearance().tintColor = .clear
+    }
+
     var body: some Scene {
         WindowGroup {
             ThemedRoot()
@@ -57,10 +62,9 @@ struct ThemedRoot: View {
 }
 
 enum Tab: String, CaseIterable {
-    case explore, today, profile, boards   // explore holds the friends / everyone toggle
+    case explore, today, profile   // explore holds the friends / everyone toggle; scrapbooks live on profile
 
-    /// What the tab bar says. "boards" are called scrapbooks in the app.
-    var label: String { self == .boards ? "scrapbooks" : rawValue }
+    var label: String { rawValue }
 }
 
 struct RootTabView: View {
@@ -69,6 +73,10 @@ struct RootTabView: View {
     @State private var tab: Tab = .today
     /// +1 when moving right in the bar, -1 when moving left, so pages slide the matching way.
     @State private var direction: CGFloat = 1
+    @State private var keyboardUp = false
+    @State private var finishingProfile = false
+    /// "later" on the finish-your-profile prompt hides it until this time.
+    @AppStorage("finishProfileSnooze") private var finishSnooze: Double = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,25 +86,45 @@ struct RootTabView: View {
                     case .explore: FriendsFeedView()
                     case .today: TodayView()
                     case .profile: ProfileView()
-                    case .boards: BoardsView()
                     }
                 }
                 .id(tab)
                 .transition(.pageSlide(direction))
             }
             .frame(maxHeight: .infinity)
-            .clipped()
+            // clip the page slide at the sides and bottom, but let header bands reach up under the status bar
+            .mask(Rectangle().padding(.top, -200))
             if let problem = store.loadError {
                 Text(problem).font(PhFont.mono(12)).foregroundStyle(theme.bg)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(theme.ink)
             }
-            TextTabBar(selection: Binding(get: { tab }, set: select))
+            // tucked away while typing, so the page (and whatever you're typing in) sits right above the keyboard
+            if !keyboardUp {
+                TextTabBar(selection: Binding(get: { tab }, set: select))
+            }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)   // keyboard covers the tab bar instead of pushing it up
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
         .background(theme.bg.ignoresSafeArea())
         .holdMenuHost()                               // hold a post → save / love / see bubbles
+        // people missing a photo / trim / face get asked to finish their profile
+        .task(id: store.me.id) {
+            try? await Task.sleep(for: .seconds(1.2))
+            if store.isLive && store.me.profileIncomplete && Date().timeIntervalSince1970 > finishSnooze {
+                finishingProfile = true
+            }
+        }
+        .sheet(isPresented: $finishingProfile) {
+            FinishProfileSheet { finishSnooze = Date().addingTimeInterval(24 * 3600).timeIntervalSince1970 }
+                .environment(\.theme, theme)
+                .interactiveDismissDisabled()
+        }
     }
 
     private func select(_ new: Tab) {
@@ -156,8 +184,8 @@ struct TextTabBar: View {
                             .padding(.horizontal, 14).padding(.vertical, 8)
                             .background {
                                 if on {
-                                    Capsule().fill(theme.chip)
-                                        .overlay(Capsule().stroke(theme.ink, lineWidth: Metrics.line))
+                                    Pill().fill(theme.card)   // lighter than the bar, so the picked tab pops
+                                        .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
                                         .matchedGeometryEffect(id: "pill", in: pill)
                                 }
                             }
@@ -172,7 +200,8 @@ struct TextTabBar: View {
         }
         .padding(.horizontal, Metrics.margin - 8)
         .padding(.bottom, 4)
-        .background(theme.bg)
+        // a shade darker than the page, all the way down past the home bar
+        .background(theme.sunken.ignoresSafeArea(edges: .bottom))
         .sensoryFeedback(.selection, trigger: taps)
     }
 }

@@ -60,6 +60,10 @@ struct Person: Identifiable, Hashable {
     var avatarURL: URL? = nil
     /// push when someone adds me / accepts (my own profile only)
     var notifyRequests: Bool = true
+    /// Pixel trim under their name (also frames their pics); "" = none. See `PixelTrim`.
+    var nameTrim: String = ""
+    /// Kaomoji next to their name; "" = none.
+    var face: String = ""
 }
 
 enum PostVisibility: String, CaseIterable {

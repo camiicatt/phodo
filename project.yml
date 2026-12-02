@@ -18,7 +18,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "6"
+    CURRENT_PROJECT_VERSION: "9"
     DEVELOPMENT_TEAM: PRRWSX8GBA  # Camille Rivera (Individual, paid developer program)
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -39,8 +39,15 @@ targets:
           UIColorName: LaunchBg   # lavender, so the cat intro starts on the same color
         ITSAppUsesNonExemptEncryption: false   # only standard HTTPS, skips the export question on upload
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # iPad: every orientation, so it can also run side by side / in resizable windows
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: "so you can snap today's pic."
         NSPhotoLibraryAddUsageDescription: "so pics you take in phodo also land in your Photos."
+        NSPhotoLibraryUsageDescription: "so you can pick today's pic from your camera roll."
         CFBundleURLTypes:
           - CFBundleURLName: app.phodo
             CFBundleURLSchemes: [phodo]          # phodo://login-callback (email sign-in links)
@@ -52,7 +59,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.phodo   # reverse of phodo.app; permanent once you upload a build
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: phodo/phodo.entitlements   # push notifications
   phodoTests:

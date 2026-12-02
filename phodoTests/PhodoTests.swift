@@ -499,15 +499,21 @@ final class CommentRulesTests: XCTestCase {
     func testCommentingInDemoMode() async throws {
         let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         let post = SampleData.friendPosts()[0]
-        let before = await store.comments(on: post)
+        let before = await store.loadComments(on: post)
+        XCTAssertEqual(store.commentCount(post.id), before.count)
         let c = try await store.addComment("  so cute  ", on: post)
         XCTAssertEqual(c.text, "so cute")
-        let after = await store.comments(on: post)
+        // the cache and the count update right away, no reload needed
+        XCTAssertEqual(store.cachedComments(on: post).count, before.count + 1)
+        XCTAssertEqual(store.commentCount(post.id), before.count + 1)
+        let after = await store.loadComments(on: post)
         XCTAssertEqual(after.count, before.count + 1)
         do { _ = try await store.addComment("wtf", on: post); XCTFail("should be stopped") }
         catch { XCTAssertEqual(error as? CommentRules.Problem, .notNice) }
         XCTAssertTrue(store.canDelete(c, on: post))
         XCTAssertFalse(store.canDelete(before[0], on: post))
+        await store.deleteComment(c)
+        XCTAssertEqual(store.commentCount(post.id), before.count)
     }
 }
 
@@ -533,5 +539,31 @@ final class SearchAndSuggestionTests: XCTestCase {
         await store.addFriend(first[0].person)
         let after = await store.suggestions()
         XCTAssertFalse(after.contains { $0.id == first[0].id })
+    }
+}
+
+final class OwnPostsInFeedsTests: XCTestCase {
+    @MainActor
+    func testMyPostsShowInFriendsFeedAndExplore() async throws {
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        try await store.publish(PostDraft(caption: "hi it's me", tags: [], visibility: .everyone, photo: nil))
+        let mine = try XCTUnwrap(store.myPosts.first { $0.caption == "hi it's me" })
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id }, "friends feed")
+        XCTAssertTrue(store.explore.contains { $0.id == mine.id }, "explore")
+        XCTAssertEqual(store.newFeedCount, store.feed.filter { $0.author.id != store.me.id && $0.createdAt > store.feedSeenAt }.count,
+                       "my own post never counts as new")
+
+        await store.setVisibility(mine, to: .friends)
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id })
+        XCTAssertFalse(store.explore.contains { $0.id == mine.id })
+
+        await store.setVisibility(store.myPosts.first { $0.id == mine.id }!, to: .justMe)
+        XCTAssertFalse(store.feed.contains { $0.id == mine.id })
+
+        // still there after a full reload
+        await store.setVisibility(store.myPosts.first { $0.id == mine.id }!, to: .everyone)
+        try await store.refreshFeeds()
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id })
+        XCTAssertTrue(store.explore.contains { $0.id == mine.id })
     }
 }

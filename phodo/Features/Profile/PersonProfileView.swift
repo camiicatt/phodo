@@ -32,6 +32,8 @@ struct PersonProfileView: View {
 
     let person: Person
     @State private var full: Person?
+    @State private var managingFriend = false
+    @State private var friendSheetHeight: CGFloat = 190
     @State private var posts: [Post] = []
     @State private var boards: [Board] = []
     @State private var boardPosts: [UUID: Post] = [:]
@@ -44,37 +46,25 @@ struct PersonProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Spacer()
                     Button("done") { dismiss() }.font(PhFont.bold(17))
                 }
-                HStack(spacing: 16) {
-                    Avatar(person: shown, size: 76)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("@\(shown.username)").font(PhFont.title(30)).lineLimit(1).minimumScaleFactor(0.6)
-                        if !shown.displayName.isEmpty { Text(shown.displayName).font(PhFont.body(18)) }
-                        if !shown.location.isEmpty {
-                            Text(shown.location).font(PhFont.mono(13)).foregroundStyle(theme.softInk)
-                        }
+                ProfileCover(person: shown, stats: stats, kaomoji: shown.face,
+                             trim: PixelTrim(rawValue: shown.nameTrim),
+                             note: shown.location, bio: shown.bio) {
+                    // friend button up top, the bell underneath it (bottom right of the header)
+                    VStack(alignment: .trailing, spacing: 22) {
+                        friendButton
+                        if store.status(of: person.id) == .friends { BellButton(person: shown, size: 32) }
                     }
-                    Spacer(minLength: 0)
                 }
-                if !shown.bio.isEmpty { Text(shown.bio).font(PhFont.body(19)) }
-                StatsRow(stats: stats)
-
-                HStack(spacing: 12) {
-                    friendButton
-                    if store.status(of: person.id) == .friends { BellButton(person: shown) }
-                    PillToggle(options: ["pics", "scrapbooks"], selection: $mode)
-                }
-                if store.status(of: person.id) == .friends {
-                    Text(store.hasBell(person.id)
-                         ? "you'll get a ping when @\(shown.username) posts"
-                         : "pings off for @\(shown.username). tap 🔔 to turn back on")
+                if store.status(of: person.id) == .friends && !store.hasBell(person.id) {
+                    Text("pings off for @\(shown.username). tap the bell to turn them back on")
                         .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
                 }
-                InkLine()
+                NotebookTabs(tabs: [("photo.on.rectangle", "pics"), ("book.closed", "scrapbooks")], selection: $mode)
 
                 if loading {
                     ProgressView().frame(maxWidth: .infinity)
@@ -97,6 +87,14 @@ struct PersonProfileView: View {
             .padding(.top, 20).padding(.bottom, 24)
         }
         .phodoPage()
+        .sheet(isPresented: $managingFriend) {
+            FriendOptionsSheet(person: shown, height: $friendSheetHeight) {
+                Task { await store.removeConnection(person.id) }
+            }
+            .environment(\.theme, theme)
+            .presentationDetents([.height(friendSheetHeight)])
+            .presentationBackground(theme.bg)
+        }
         .holdMenuHost()
         .task { await load() }
     }
@@ -105,18 +103,29 @@ struct PersonProfileView: View {
     private var friendButton: some View {
         switch store.status(of: person.id) {
         case nil:
-            Button("add friend") { Task { await store.addFriend(shown) } }.buttonStyle(PrimaryButtonStyle())
+            Button { Task { await store.addFriend(shown) } } label: { ProfilePill(text: "add", filled: true) }
+                .buttonStyle(SquishStyle())
         case .outgoing:
-            Button("requested") { Task { await store.removeConnection(person.id) } }.buttonStyle(OutlineButtonStyle())
+            Button { Task { await store.removeConnection(person.id) } } label: { ProfilePill(text: "sent") }
+                .buttonStyle(SquishStyle())
         case .incoming:
-            Button("accept") { Task { await store.accept(person.id); await load() } }.buttonStyle(PrimaryButtonStyle())
+            Button { Task { await store.accept(person.id); await load() } } label: { ProfilePill(text: "accept", filled: true) }
+                .buttonStyle(SquishStyle())
         case .friends:
-            Menu {
-                Button("remove friend", role: .destructive) { Task { await store.removeConnection(person.id) } }
-            } label: { Text("friends ✓").frame(maxWidth: .infinity) }
-            .buttonStyle(OutlineButtonStyle())
+            // just an icon, so the name and stats keep their room
+            Button { managingFriend = true } label: {
+                Image(systemName: "person.fill.checkmark")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(theme.ink)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(theme.card))
+                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+            }
+            .buttonStyle(SquishStyle())
+            .accessibilityLabel("friends. options")
         }
     }
+
 
     @ViewBuilder
     private var boardsSection: some View {
@@ -158,5 +167,76 @@ struct PersonProfileView: View {
         boardPosts = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         await store.noteLikes(for: posts + saved)
         loading = false
+    }
+}
+
+/// Tapping "friends ✓" on someone's profile: a small sheet in phodo's style
+/// (instead of the system menu) with the option to remove them.
+private struct FriendOptionsSheet: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    let person: Person
+    @Binding var height: CGFloat
+    let remove: () -> Void
+    @State private var sure = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Avatar(person: person, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("@\(person.username)").font(PhFont.bold(20))
+                    Text(sure ? "you'll stop seeing each other's friends-only posts"
+                              : "you two are friends ☾")
+                        .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 22)
+
+            if sure {
+                Button("yes, remove @\(person.username)") { remove(); dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("never mind") { withAnimation(.snappy) { sure = false } }
+                    .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+            } else {
+                Button("remove friend") { withAnimation(.snappy) { sure = true } }
+                    .buttonStyle(OutlineButtonStyle())
+                Button("cancel") { dismiss() }
+                    .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+            }
+        }
+        .foregroundStyle(theme.ink)
+        .padding(.horizontal, Metrics.margin)
+        .padding(.bottom, 12)
+        // the sheet is exactly as tall as what's in it
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { height = geo.size.height }
+                .onChange(of: geo.size.height) { _, h in height = h }
+        })
+        .frame(maxHeight: .infinity, alignment: .top)
+        .sensoryFeedback(.warning, trigger: sure) { _, now in now }
+    }
+}
+
+/// The compact friend button on someone's profile (add / requested / accept / friends).
+private struct ProfilePill: View {
+    @Environment(\.theme) private var theme
+    let text: String
+    var filled = false
+    var chevron = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+            if chevron { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)) }
+        }
+        .font(PhFont.bold(14))
+        .foregroundStyle(filled ? theme.bg : theme.ink)
+        .padding(.horizontal, 14).frame(height: 32)
+        .background(Pill().fill(filled ? theme.ink : theme.card))
+        .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+        .contentShape(Pill())
     }
 }

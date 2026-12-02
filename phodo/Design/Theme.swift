@@ -140,6 +140,16 @@ enum PhFont {
 
 enum Metrics {
     static let margin: CGFloat = 22
-    static let radius: CGFloat = 20
+    /// Cards and photos: just softened, not bubbly.
+    static let radius: CGFloat = 6
+    /// Buttons, chips and toggles: small crisp corners instead of round capsule ends.
+    static let pill: CGFloat = 6
     static let line: CGFloat = 1
+}
+
+/// The app's button / chip shape: a rectangle with small corners (was a capsule).
+struct Pill: Shape {
+    func path(in rect: CGRect) -> Path {
+        RoundedRectangle(cornerRadius: min(Metrics.pill, rect.height / 2), style: .continuous).path(in: rect)
+    }
 }

@@ -37,6 +37,8 @@
 	<string>so you can snap today's pic.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>so pics you take in phodo also land in your Photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>so you can pick today's pic from your camera roll.</string>
 	<key>SupabaseHost</key>
 	<string>$(SUPABASE_HOST)</string>
 	<key>SupabaseKey</key>
@@ -54,6 +56,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

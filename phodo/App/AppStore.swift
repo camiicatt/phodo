@@ -24,6 +24,8 @@ final class AppStore {
     private var boardPosts: [UUID: Post] = [:]   // saved posts not already loaded elsewhere
     var liked: Set<UUID> = []                    // posts I've ♥'d
     var likeCounts: [UUID: Int] = [:]            // ♥ from others, on MY posts only
+    var commentCounts: [UUID: Int] = [:]         // how many comments each loaded post has
+    private(set) var commentsByPost: [UUID: [Comment]] = [:]   // loaded comment threads, so sheets open instantly
     var myStats = ProfileStats()
     var muted: Set<UUID> = []                    // friends whose "posted" pushes I turned off (rest are on)
     /// When I last looked at the friends feed; only posts after this count as "new".
@@ -169,7 +171,7 @@ final class AppStore {
 
     func saveProfile() async {
         me.theme = themeID
-        try? await account.updateProfile(me)
+        do { try await account.updateProfile(me) } catch { report("saving your profile", error) }
     }
 
     /// `jpeg` should already be square and small (see ProfileView).
@@ -189,7 +191,7 @@ final class AppStore {
 
     private func reset() {
         myPosts = []; feed = []; explore = []; connections = []; boards = []; boardPosts = [:]
-        liked = []; likeCounts = [:]; myStats = ProfileStats(); muted = []
+        liked = []; likeCounts = [:]; commentCounts = [:]; commentsByPost = [:]; myStats = ProfileStats(); muted = []
         me = SampleData.me
         phase = .signedOut
     }
@@ -215,7 +217,8 @@ final class AppStore {
         await attempt("stats") { myStats = try await social.stats(for: me.id) }
         await attempt("bells") { muted = try await social.mutes() }
         // friends' posts ping by default, so ask once you have someone to hear from
-        if !friends.isEmpty { _ = await PushDelegate.requestAndRegister() }
+        // (the keyless demo copy never asks: nothing to notify, and it'd cover the screen)
+        if !friends.isEmpty && isLive { _ = await PushDelegate.requestAndRegister() }
         await PushDelegate.registerIfAllowed()
         loadError = problems.isEmpty ? nil : "couldn't load \(problems.joined(separator: ", ")). pull down to retry"
         prefetchPhotos()
@@ -230,9 +233,25 @@ final class AppStore {
         Task { await ImageCache.shared.prefetch(urls) }
     }
 
+    /// The friends feed covers the last day.
+    private static var feedWindow: Date { Date().addingTimeInterval(-24 * 3600) }
+
     func refreshFeeds() async throws {
-        feed = try await service.feed(from: friends.map(\.id), since: Date().addingTimeInterval(-24 * 3600))
+        // my own posts show up too (in the feed unless "just me", in explore when "everyone")
+        let recent = try await service.feed(from: friends.map(\.id) + [me.id], since: Self.feedWindow)
+        feed = recent.filter { !($0.author.id == me.id && $0.visibility == .justMe) }
         explore = try await service.explore()
+    }
+
+    /// Put one of my posts where it belongs right away (after posting / changing who sees it),
+    /// without waiting for a reload.
+    private func placeMine(_ post: Post) {
+        feed.removeAll { $0.id == post.id }
+        explore.removeAll { $0.id == post.id }
+        if post.visibility != .justMe && post.createdAt >= Self.feedWindow { feed.insert(post, at: 0) }
+        if post.visibility == .everyone { explore.insert(post, at: 0) }
+        feed.sort { $0.createdAt > $1.createdAt }
+        explore.sort { $0.createdAt > $1.createdAt }
     }
 
     private func loadBoardPosts() async {
@@ -249,11 +268,14 @@ final class AppStore {
         if post.visibility != .justMe { Task { await social.notify("post", id: post.id) } }
         myPosts.append(post)
         myPosts.sort { ($0.day, $0.createdAt) > ($1.day, $1.createdAt) }
+        placeMine(post)
     }
 
     func deletePost(_ post: Post) async {
         try? await service.deletePost(post.id)
         myPosts.removeAll { $0.id == post.id }
+        feed.removeAll { $0.id == post.id }
+        explore.removeAll { $0.id == post.id }
         for i in boards.indices { boards[i].postIDs.removeAll { $0 == post.id } }
     }
 
@@ -261,9 +283,10 @@ final class AppStore {
     func setVisibility(_ post: Post, to visibility: PostVisibility) async {
         guard post.visibility != visibility else { return }
         func apply(_ v: PostVisibility) {
-            if let i = myPosts.firstIndex(where: { $0.id == post.id }) { myPosts[i].visibility = v }
-            if let i = explore.firstIndex(where: { $0.id == post.id }) { explore[i].visibility = v }
-            if v != .everyone { explore.removeAll { $0.id == post.id } }
+            if let i = myPosts.firstIndex(where: { $0.id == post.id }) {
+                myPosts[i].visibility = v
+                placeMine(myPosts[i])
+            }
         }
         let before = post.visibility
         apply(visibility)                         // feels instant
@@ -280,9 +303,11 @@ final class AppStore {
 
     func refreshLikes() async throws {
         let ids = Array(Set((myPosts + feed + explore + Array(boardPosts.values)).map(\.id)))
+        async let counts = social.commentCounts(on: ids)
         let info = try await social.likes(on: ids)
         liked = info.mine
         likeCounts = info.counts
+        if let fresh = try? await counts { commentCounts = fresh }
     }
 
     func isLiked(_ id: UUID) -> Bool { liked.contains(id) }
@@ -297,11 +322,37 @@ final class AppStore {
         }
     }
 
+    // MARK: announcements (owner only)
+
+    /// @camicat. The server checks this too, so changing it in the app does nothing.
+    static let ownerID = UUID(uuidString: "7f3b6736-5d7e-4b33-9fe5-54baa121223c")!
+    var isOwner: Bool { me.id == Self.ownerID || (!isLive && ProcessInfo.processInfo.arguments.contains("-demoOwner")) }
+
+    /// How many people a ping-everyone would reach (sends nothing).
+    func broadcastReach(title: String, body: String) async throws -> Int {
+        try await social.broadcast(title: title, body: body, dry: true)
+    }
+
+    func broadcast(title: String, body: String) async throws -> Int {
+        try await social.broadcast(title: title, body: body, dry: false)
+    }
+
     // MARK: comments
 
-    func comments(on post: Post) async -> [Comment] {
-        (try? await social.comments(on: post.id)) ?? []
+    /// Comments already loaded for this post (empty until the first load).
+    func cachedComments(on post: Post) -> [Comment] { commentsByPost[post.id] ?? [] }
+    func hasLoadedComments(on post: Post) -> Bool { commentsByPost[post.id] != nil }
+
+    /// Fetch the thread; keeps the cache and the count in step.
+    @discardableResult
+    func loadComments(on post: Post) async -> [Comment] {
+        guard let fresh = try? await social.comments(on: post.id) else { return cachedComments(on: post) }
+        commentsByPost[post.id] = fresh
+        commentCounts[post.id] = fresh.count
+        return fresh
     }
+
+    func commentCount(_ id: UUID) -> Int { commentCounts[id] ?? 0 }
 
     /// Checks the text, posts it, and pings the post's owner.
     /// Throws `CommentRules.Problem` when it's empty, too long, or not kind.
@@ -310,6 +361,8 @@ final class AppStore {
         let comment = Comment(id: UUID(), postID: post.id, author: me,
                               text: text.trimmingCharacters(in: .whitespacesAndNewlines))
         try await social.addComment(comment)
+        commentsByPost[post.id, default: []].append(comment)
+        commentCounts[post.id, default: 0] += 1
         if post.author.id != me.id { Task { await social.notify("comment", id: comment.id) } }
         return comment
     }
@@ -320,6 +373,10 @@ final class AppStore {
     }
 
     func deleteComment(_ comment: Comment) async {
+        if commentsByPost[comment.postID]?.contains(where: { $0.id == comment.id }) == true {
+            commentsByPost[comment.postID]?.removeAll { $0.id == comment.id }
+            commentCounts[comment.postID] = max(0, commentCount(comment.postID) - 1)
+        }
         do { try await social.deleteComment(comment.id) } catch { report("deleting the comment", error) }
     }
 
@@ -338,7 +395,9 @@ final class AppStore {
 
     /// Likes on posts loaded outside the main lists (someone's profile, a public board).
     func noteLikes(for posts: [Post]) async {
-        guard let info = try? await social.likes(on: posts.map(\.id)) else { return }
+        let ids = posts.map(\.id)
+        if let counts = try? await social.commentCounts(on: ids) { commentCounts.merge(counts) { _, new in new } }
+        guard let info = try? await social.likes(on: ids) else { return }
         liked.formUnion(info.mine)
     }
 

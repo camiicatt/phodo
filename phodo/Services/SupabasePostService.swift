@@ -14,6 +14,8 @@ final class SupabasePostService: PostService {
         let username: String
         let display_name: String
         let avatar_path: String?
+        var name_trim: String? = nil
+        var face: String? = nil
     }
 
     private struct PostRow: Decodable {
@@ -49,7 +51,7 @@ final class SupabasePostService: PostService {
     /// Name the exact link (posts.user_id → profiles). Posts and profiles are also
     /// connected through reactions, comments and reports, so a bare `profiles(...)`
     /// is ambiguous and Supabase answers "300 multiple choices".
-    private static let select = "*, author:profiles!posts_user_id_fkey(id, username, display_name, avatar_path)"
+    private static let select = "*, author:profiles!posts_user_id_fkey(id, username, display_name, avatar_path, name_trim, face)"
     private var myID: UUID? { client.auth.currentUser?.id }
 
     // MARK: reads
@@ -73,10 +75,9 @@ final class SupabasePostService: PostService {
     }
 
     func explore() async throws -> [Post] {
-        guard let myID else { return [] }
+        guard myID != nil else { return [] }   // signed in
         let rows: [PostRow] = try await client.from("posts").select(Self.select)
             .eq("visibility", value: PostVisibility.everyone.rawValue)
-            .neq("user_id", value: myID.lower)
             .order("created_at", ascending: false)
             .limit(60)
             .execute().value
@@ -180,6 +181,8 @@ final class SupabasePostService: PostService {
                                 displayName: r.author?.display_name ?? "")
             author.avatarPath = r.author?.avatar_path
             author.avatarURL = r.author?.avatar_path.flatMap { avatarURLs[$0] }
+            author.nameTrim = r.author?.name_trim ?? ""
+            author.face = r.author?.face ?? ""
             var post = Post(id: r.id, author: author, day: day, caption: r.caption, tags: r.tags,
                             visibility: PostVisibility(rawValue: r.visibility) ?? .friends,
                             image: nil,

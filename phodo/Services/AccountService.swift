@@ -73,6 +73,8 @@ final class SupabaseAccountService: AccountService {
         var is_13_plus: Bool?
         var avatar_path: String?
         var notify_requests: Bool?
+        var name_trim: String?
+        var face: String?
     }
 
     private struct IDRow: Decodable { let id: UUID }
@@ -108,6 +110,8 @@ final class SupabaseAccountService: AccountService {
                        bio: r.bio, location: r.location, theme: r.theme)
         p.avatarPath = r.avatar_path
         p.notifyRequests = r.notify_requests ?? true
+        p.nameTrim = r.name_trim ?? ""
+        p.face = r.face ?? ""
         if let path = r.avatar_path {
             p.avatarURL = try? await Signer.sign(client, bucket: "avatars", paths: [path])[path]
         }
@@ -165,7 +169,8 @@ final class SupabaseAccountService: AccountService {
 
     private func row(_ p: Person, adult: Bool?) -> ProfileRow {
         ProfileRow(id: p.id, username: p.username, display_name: p.displayName,
-                   bio: p.bio, location: p.location, theme: p.theme, is_13_plus: adult, avatar_path: p.avatarPath)
+                   bio: p.bio, location: p.location, theme: p.theme, is_13_plus: adult, avatar_path: p.avatarPath,
+                   name_trim: p.nameTrim, face: p.face)   // "" clears them
     }
 }
 

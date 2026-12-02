@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Full-screen photo: pinch to zoom, double-tap to zoom in/out,
 /// swipe down (or tap ✕) to close.
@@ -8,8 +9,9 @@ struct PhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     let post: Post
 
-    @State private var comments: [Comment] = []
+    private var comments: [Comment] { store.cachedComments(on: post) }
     @State private var showComments = false
+    @State private var viewing: Person?
 
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
@@ -25,24 +27,35 @@ struct PhotoViewer: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             // the normal page color; fades a little while you swipe it away
-            theme.bg.opacity(1 - min(pulled / 500, 0.6)).ignoresSafeArea()
+            // inverted: the deeper color is the room, the light page color is the card
+            theme.frame.opacity(flying ? 0 : 1 - min(pulled / 500, 0.6)).ignoresSafeArea()
 
             VStack(spacing: 14) {
                 Spacer(minLength: 56)
 
-                // one frame, in the theme's color, around who posted it, the photo and the caption
+                // one taped-down instant photo, in the theme's color, around who posted it,
+                // the photo, the caption and the comments (like the post card on today)
+                VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
-                        Avatar(person: post.author, size: 36)
-                        Text("@\(post.author.username)").font(PhFont.bold(18)).lineLimit(1)
+                        // tap who posted it → their profile
+                        Button { viewing = post.author } label: {
+                            HStack(spacing: 10) {
+                                Avatar(person: post.author, size: 36)
+                                Text("@\(post.author.username)").font(PhFont.bold(18)).lineLimit(1)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("opens their profile")
                         Text("· \(post.day.short)").font(PhFont.mono(13)).opacity(0.8)
                         Spacer(minLength: 0)
                     }
                     .opacity(zoomed ? 0 : 1)
 
                     photo
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
                             .stroke(theme.ink, lineWidth: Metrics.line))
                         .scaleEffect(scale)
                         .offset(x: offset.width, y: offset.height)
@@ -55,11 +68,6 @@ struct PhotoViewer: View {
                             .opacity(zoomed ? 0 : 1)
                     }
                 }
-                .foregroundStyle(theme.ink)
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.frame))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(theme.ink, lineWidth: 1.5).opacity(zoomed ? 0 : 1))
                 .zIndex(1)
                 .contentShape(Rectangle())
                 .gesture(zoom.simultaneously(with: pan))
@@ -69,13 +77,27 @@ struct PhotoViewer: View {
                     }
                 }
 
-                // little doodle row under the frame
-                Doodles().frame(maxWidth: .infinity)
-                    .padding(.top, 4)
-                    .opacity(zoomed ? 0 : 1)
-
-                CommentsPreview(comments: comments) { showComments = true }
-                    .opacity(zoomed ? 0 : 1)
+                    // the doodles + comments live inside the frame now
+                    Doodles().frame(maxWidth: .infinity)
+                        .opacity(zoomed ? 0 : 1)
+                    CommentsPreview(comments: comments) { showComments = true }
+                        .opacity(zoomed ? 0 : 1)
+                }
+                .foregroundStyle(theme.ink)
+                .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.bg)
+                        .shadow(color: theme.ink.opacity(0.12), radius: 12, y: 6)
+                        .opacity(zoomed ? 0 : 1)
+                )
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(theme.ink, lineWidth: 1.5).opacity(zoomed ? 0 : 1))
+                .overlay(alignment: .top) {
+                    WashiTape().offset(y: -15).rotationEffect(.degrees(-4))
+                        .opacity(zoomed ? 0 : 1)
+                }
+                .rotationEffect(.degrees(zoomed ? 0 : -0.8))
+                .zIndex(1)
 
                 Spacer(minLength: 24)
             }
@@ -98,9 +120,12 @@ struct PhotoViewer: View {
         }
         .animation(.easeOut(duration: 0.15), value: zoomed)
         .animation(.easeOut(duration: 0.2), value: comments.count)
-        .task { comments = await store.comments(on: post) }
+        .task { await store.loadComments(on: post) }
+        .sheet(item: $viewing) { person in
+            PersonProfileView(person: person).environment(\.theme, theme)
+        }
         .sheet(isPresented: $showComments) {
-            CommentsSheet(post: post, comments: $comments)
+            CommentsSheet(post: post)
                 .environment(\.theme, theme)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(theme.bg)
@@ -169,10 +194,15 @@ struct PhotoViewer: View {
             flying = true          // adds a little extra spin on the way out
             toss = CGSize(width: direction.width / length * far, height: direction.height / length * far)
         }
-        Task {
-            try? await Task.sleep(for: .milliseconds(200))
-            var quiet = Transaction(); quiet.disablesAnimations = true   // no second slide-down from iOS
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(230))   // card is off-screen, room has faded
+            // close instantly: everything is already gone, so iOS's own slide-down would
+            // just flash an empty screen (that was the glitch)
+            UIView.setAnimationsEnabled(false)
+            var quiet = Transaction(); quiet.disablesAnimations = true
             withTransaction(quiet) { dismiss() }
+            try? await Task.sleep(for: .milliseconds(450))
+            UIView.setAnimationsEnabled(true)
         }
     }
 
