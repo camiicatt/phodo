@@ -307,28 +307,20 @@ struct Masonry<Item: Identifiable, Cell: View>: View {
     var body: some View {
         let count = Self.columnCount(for: width)
         let columns = split(into: count)
-        HStack(alignment: .top, spacing: spacing) {
-            ForEach(0..<count, id: \.self) { i in
-                VStack(spacing: spacing) {
-                    ForEach(columns[i]) { cell($0) }
+        VStack(spacing: 0) {
+            // measures the width the page *offers*, never the grid's own size, so a
+            // wide card can't make the grid measure itself wider and lock that in
+            Color.clear.frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            Columns(spacing: spacing) {
+                ForEach(0..<count, id: \.self) { i in
+                    VStack(spacing: spacing) {
+                        ForEach(columns[i]) { cell($0) }
+                    }
                 }
-                // a fixed column width, so nothing inside a card can push the grid
-                // (and the whole page) wider than the screen
-                .frame(width: columnWidth(count), alignment: .top)
-                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: count)
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { width = geo.size.width }
-                .onChange(of: geo.size.width) { _, w in width = w }
-        })
-    }
-
-    private func columnWidth(_ count: Int) -> CGFloat? {
-        guard width > 0 else { return nil }
-        return max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
     }
 
     private func split(into count: Int) -> [[Item]] {
@@ -340,6 +332,32 @@ struct Masonry<Item: Identifiable, Cell: View>: View {
             heights[i] += weight(item)
         }
         return columns
+    }
+}
+
+/// Side-by-side columns that always split exactly the width they're offered,
+/// whatever is inside them (nothing can push them past the screen edge).
+private struct Columns: Layout {
+    var spacing: CGFloat
+
+    private func columnWidth(_ total: CGFloat, _ n: Int) -> CGFloat {
+        max(0, (total - spacing * CGFloat(n - 1)) / CGFloat(max(n, 1)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let total = proposal.width ?? 360
+        let w = columnWidth(total, subviews.count)
+        let h = subviews.map { $0.sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
+        return CGSize(width: total, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = columnWidth(bounds.width, subviews.count)
+        for (i, sub) in subviews.enumerated() {
+            sub.place(at: CGPoint(x: bounds.minX + CGFloat(i) * (w + spacing), y: bounds.minY),
+                      anchor: .topLeading, proposal: ProposedViewSize(width: w, height: nil))
+        }
     }
 }
 
