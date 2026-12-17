@@ -102,28 +102,35 @@ struct PersonProfileView: View {
     @ViewBuilder
     private var friendButton: some View {
         switch store.status(of: person.id) {
+        // every state is a fixed-size circle icon, so a long name can't squeeze it
+        // into an empty box (text pills got crushed to nothing next to long names)
         case nil:
-            Button { Task { await store.addFriend(shown) } } label: { ProfilePill(text: "add", filled: true) }
+            Button { Task { await store.addFriend(shown) } } label: { friendCircle("person.badge.plus", filled: true) }
                 .buttonStyle(SquishStyle())
+                .accessibilityLabel("add friend")
         case .outgoing:
-            Button { Task { await store.removeConnection(person.id) } } label: { ProfilePill(text: "sent") }
+            Button { Task { await store.removeConnection(person.id) } } label: { friendCircle("person.badge.clock") }
                 .buttonStyle(SquishStyle())
+                .accessibilityLabel("request sent. tap to cancel")
         case .incoming:
-            Button { Task { await store.accept(person.id); await load() } } label: { ProfilePill(text: "accept", filled: true) }
+            Button { Task { await store.accept(person.id); await load() } } label: { friendCircle("person.fill.checkmark", filled: true) }
                 .buttonStyle(SquishStyle())
+                .accessibilityLabel("accept friend request")
         case .friends:
-            // just an icon, so the name and stats keep their room
-            Button { managingFriend = true } label: {
-                Image(systemName: "person.fill.checkmark")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(theme.ink)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(theme.card))
-                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
-            }
-            .buttonStyle(SquishStyle())
-            .accessibilityLabel("friends. options")
+            Button { managingFriend = true } label: { friendCircle("person.fill.checkmark") }
+                .buttonStyle(SquishStyle())
+                .accessibilityLabel("friends. options")
         }
+    }
+
+    private func friendCircle(_ symbol: String, filled: Bool = false) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .regular))
+            .foregroundStyle(filled ? theme.bg : theme.ink)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(filled ? theme.ink : theme.card))
+            .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+            .fixedSize()
     }
 
 

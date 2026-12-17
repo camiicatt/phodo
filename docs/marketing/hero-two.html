@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<!--
+  phodo hero image (1200 × 900), a reference for rebuilding in Figma.
+  Export: Chrome headless → hero.png (1200 × 900).
+  To use a real screenshot: replace everything inside .screen with
+  <img src="your-screenshot.png" style="width:100%;height:100%;object-fit:cover">
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #DBD5F5;      /* lavender bg     (0.13, 0.96) */
+    --card: #F2F0FC;    /* card            (0.05, 0.99) */
+    --chip: #E8E4FA;    /* chip-ish        (0.09, 0.98) */
+    --accent: #8D80C4;  /* accent          (0.35, 0.77) */
+    --soft: #4A4361;    /* soft ink        (0.28, 0.38) */
+    --ink: #1C1A26;     /* ink             (0.33, 0.15) */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #888; }
+  .frame {
+    width: 1200px; height: 900px; position: relative; overflow: hidden;
+    background: var(--bg);
+    font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; color: var(--ink);
+    text-transform: lowercase;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", monospace; }
+
+  /* left: name side */
+  .brand { position: absolute; left: 110px; top: 250px; width: 520px; }
+  .icon { width: 96px; height: 96px; border: 1.5px solid var(--ink); border-radius: 22px; overflow: hidden; }
+  .icon img { width: 100%; height: 100%; display: block; }
+  .name { font-size: 150px; font-weight: 800; letter-spacing: -6px; line-height: 1; margin-top: 22px; }
+  .face { font-size: 30px; font-weight: 400; letter-spacing: 0; color: var(--accent); vertical-align: 70px; margin-left: 10px; }
+  .trim { margin: 18px 0 26px; display: block; }
+  .tagline { font-size: 30px; line-height: 1.35; color: var(--soft); }
+  .doodles { position: absolute; left: 110px; bottom: 80px; font-size: 24px; color: var(--accent); letter-spacing: 14px; }
+
+  /* right: phone */
+  .phone-wrap { position: absolute; left: 700px; top: 80px; transform: rotate(6deg); }
+  .phone {
+    width: 380px; height: 798px; border-radius: 58px; background: var(--ink);
+    padding: 13px; box-shadow: 18px 22px 0 rgba(28,26,38,.12);
+  }
+  .screen { width: 100%; height: 100%; border-radius: 46px; overflow: hidden; background: var(--bg); position: relative; }
+  .island { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 110px; height: 32px; border-radius: 20px; background: var(--ink); z-index: 3; }
+  .tape {
+    position: absolute; width: 150px; height: 40px; background: rgba(141,128,196,.55);
+    border-left: 2px dashed rgba(255,255,255,.5); border-right: 2px dashed rgba(255,255,255,.5);
+    z-index: 5;
+  }
+  .tape.t1 { top: -14px; left: 115px; transform: rotate(-10deg); }
+  .tape.t2 { bottom: 40px; right: -46px; transform: rotate(-58deg); background: rgba(242,240,252,.8); }
+
+  /* fake app: explore / friends feed */
+  .app { padding: 62px 16px 0; }
+  .hdr { display: flex; justify-content: space-between; align-items: baseline; }
+  .hdr h1 { font-size: 34px; font-weight: 800; letter-spacing: -1px; }
+  .hdr span { font-size: 12px; color: var(--soft); }
+  .toggle { display: flex; margin: 12px 0 14px; border: 1px solid var(--ink); border-radius: 6px; overflow: hidden; width: 190px; }
+  .toggle div { flex: 1; text-align: center; font-size: 13px; padding: 5px 0; }
+  .toggle .on { background: var(--ink); color: var(--card); }
+  .masonry { display: flex; gap: 10px; }
+  .col { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .post { background: var(--card); border: 1px solid var(--ink); border-radius: 6px; padding: 6px; }
+  .pic { border-radius: 4px; border: 1px solid var(--ink); }
+  .meta { display: flex; justify-content: space-between; font-size: 10px; margin-top: 5px; color: var(--soft); }
+  .cap { font-size: 12px; margin-top: 2px; }
+  .g1 { background: linear-gradient(#F6B878, #9A64A6); }
+  .g2 { background: linear-gradient(160deg, #9FD0C8, #5C7FB0); }
+  .g3 { background: linear-gradient(#F4C9D6, #C07A9A); }
+  .g4 { background: linear-gradient(200deg, #CDE3A8, #6F9A6A); }
+  .g5 { background: linear-gradient(#FFE3A3, #E39A6B); }
+  .g6 { background: linear-gradient(170deg, #B9B0E8, #5E54A0); }
+  .tabbar {
+    position: absolute; left: 16px; right: 16px; bottom: 22px; height: 54px; background: var(--card);
+    border: 1px solid var(--ink); border-radius: 6px; display: flex; justify-content: space-around; align-items: center;
+    font-size: 11px; z-index: 2;
+  }
+  .tabbar .on { background: var(--ink); color: var(--card); padding: 4px 10px; border-radius: 6px; }
+  .phone-wrap.back { left: 870px; top: 70px; transform: rotate(9deg) scale(.86); transform-origin: top left; }
+  .phone-wrap.front { left: 640px; top: 120px; transform: rotate(-5deg) scale(.86); transform-origin: top left; }
+  .brand { left: 90px; }
+  .doodles { left: 90px; }
+</style>
+</head>
+<body>
+<div class="frame" id="frame">
+
+  <div class="brand">
+    <div class="icon"><img src="../../site/icon.png" alt=""></div>
+    <div class="name">phodo<span class="face mono">(˘ᵕ˘)</span></div>
+    <svg class="trim" id="trim"></svg>
+    <p class="tagline mono">one pic a day.<br>just for your people.</p>
+  </div>
+  <div class="doodles mono">☾ ✦ ☆ =^·ω·^= ☆ ✦ ☽</div>
+
+  <div class="phone-wrap back">
+    <div class="phone"><div class="screen"><img src="screen.png" style="width:100%;height:100%;object-fit:cover;display:block"></div></div>
+  </div>
+  <div class="phone-wrap front">
+    <div class="tape t1"></div>
+    <div class="tape t2"></div>
+    <div class="phone"><div class="screen"><img src="screen-profile.png" style="width:100%;height:100%;object-fit:cover;display:block"></div></div>
+  </div>
+
+</div>
+<script>
+  // hearts trim from phodo/Design/PixelTrim.swift ("x" = ink, "o" = accent)
+  const tile = [
+    ".oo.oo.....",
+    "ooooooo....",
+    "ooooooo..x.",
+    ".ooooo.....",
+    "..ooo......",
+    "...o.......",
+  ];
+  const px = 5, width = 400, svg = document.getElementById('trim');
+  svg.setAttribute('width', width); svg.setAttribute('height', tile.length * px);
+  const tw = tile[0].length;
+  let out = '';
+  for (let x0 = 0; x0 + tw * px <= width; x0 += tw * px)
+    tile.forEach((row, r) => [...row].forEach((c, i) => {
+      if (c === '.') return;
+      out += `<rect x="${x0 + i * px}" y="${r * px}" width="${px}" height="${px}" fill="${c === 'x' ? '#1C1A26' : '#8D80C4'}"/>`;
+    }));
+  svg.innerHTML = out;
+</script>
+</body>
+</html>
