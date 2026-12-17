@@ -22,7 +22,8 @@ struct PhodoApp: App {
                 .onOpenURL { url in Task { await store.handleLink(url) } }
                 .onChange(of: scenePhase) { _, phase in
                     // coming back to phodo: pick up new requests, friends' posts, likes
-                    if phase == .active && store.phase == .ready { Task { await store.load() } }
+                    // (skipped if the last refresh was under a minute ago)
+                    if phase == .active && store.phase == .ready { Task { await store.refreshIfStale() } }
                 }
         }
     }

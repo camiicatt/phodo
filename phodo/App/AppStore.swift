@@ -32,6 +32,8 @@ final class AppStore {
     var feedSeenAt: Date = (UserDefaults.standard.object(forKey: "feedSeenAt") as? Date) ?? .distantPast
     var loadError: String?
     private var started = false
+    private var loadTask: Task<Void, Never>?   // the refresh that's running, if any
+    private var lastLoaded: Date?              // when the last refresh finished
 
     private(set) var themeID: String
     private(set) var reminderTime: Date?
@@ -198,31 +200,85 @@ final class AppStore {
 
     // MARK: loading
 
-    /// Loads each part separately, so one failure can't blank out the rest.
-    /// Failures are printed (visible in the Xcode / device console) and shown in the app.
+    /// Coming back to phodo: refresh, unless the last refresh was under a minute ago
+    /// (hopping to another app for a few seconds shouldn't reload everything).
+    func refreshIfStale(olderThan seconds: TimeInterval = 60) async {
+        if let lastLoaded, Date().timeIntervalSince(lastLoaded) < seconds { return }
+        await load()
+    }
+
+    /// Refreshes everything. If a refresh is already running (say, coming back to the
+    /// app while pulling down), this waits for that one instead of starting a second.
     func load() async {
+        if let loadTask { return await loadTask.value }
+        let task = Task { await loadEverything() }
+        loadTask = task
+        await task.value
+        loadTask = nil
+        lastLoaded = Date()
+    }
+
+    /// Loads each part separately, so one failure can't blank out the rest.
+    /// Parts that don't need each other run at the same time, so a refresh takes about
+    /// as long as its three slowest steps instead of all of them added up.
+    /// Failures are printed (visible in the Xcode / device console) and shown in the app.
+    private func loadEverything() async {
         var problems: [String] = []
-        func attempt(_ what: String, _ work: () async throws -> Void) async {
-            do { try await work() } catch {
+        func keep<T>(_ what: String, _ result: Result<T, Error>, _ apply: (T) -> Void) {
+            switch result {
+            case .success(let value): apply(value)
+            case .failure(let error):
                 print("[phodo] loading \(what) failed: \(error)")
-                problems.append(what)
+                if !problems.contains(what) { problems.append(what) }
             }
         }
-        await attempt("your posts") { myPosts = try await service.myPosts(me) }
-        await attempt("friends") { connections = try await social.connections() }
-        await attempt("boards") { boards = try await social.boards(of: me.id) }
-        await attempt("feeds") { try await refreshFeeds() }
-        await loadBoardPosts()
-        await attempt("likes") { try await refreshLikes() }
-        await attempt("stats") { myStats = try await social.stats(for: me.id) }
-        await attempt("bells") { muted = try await social.mutes() }
-        // friends' posts ping by default, so ask once you have someone to hear from
-        // (the keyless demo copy never asks: nothing to notify, and it'd cover the screen)
-        if !friends.isEmpty && isLive { _ = await PushDelegate.requestAndRegister() }
-        await PushDelegate.registerIfAllowed()
+        let me = me, service = service, social = social
+
+        // 1. everything that needs nothing else, all at once
+        async let minePart = Self.result { try await service.myPosts(me) }
+        async let friendsPart = Self.result { try await social.connections() }
+        async let boardsPart = Self.result { try await social.boards(of: me.id) }
+        async let explorePart = Self.result { try await service.explore() }
+        async let statsPart = Self.result { try await social.stats(for: me.id) }
+        async let mutesPart = Self.result { try await social.mutes() }
+
+        // 2. the friends feed needs the friends list
+        keep("friends", await friendsPart) { connections = $0 }
+        let authors = friends.map(\.id) + [me.id]
+        async let feedPart = Self.result { try await service.feed(from: authors, since: Self.feedWindow) }
+        keep("your posts", await minePart) { myPosts = $0 }
+        keep("boards", await boardsPart) { boards = $0 }
+        keep("stats", await statsPart) { myStats = $0 }
+        keep("bells", await mutesPart) { muted = $0 }
+        keep("feeds", await explorePart) { explore = $0 }
+        keep("feeds", await feedPart) { feed = Self.feedPosts($0, me: me) }
+
+        // 3. these need to know which posts are loaded
+        async let saved: Void = self.loadBoardPosts()
+        async let likesPart = Self.result { try await self.refreshLikes() }
+        await saved
+        keep("likes", await likesPart) { _ in }
+
         loadError = problems.isEmpty ? nil : "couldn't load \(problems.joined(separator: ", ")). pull down to retry"
         prefetchPhotos()
         print("[phodo] loaded: \(myPosts.count) posts, \(connections.count) connections, \(boards.count) boards, feed \(feed.count), explore \(explore.count)")
+        // friends' posts ping by default, so ask once you have someone to hear from
+        // (the keyless demo copy never asks: nothing to notify, and it'd cover the screen).
+        // Not awaited: the "allow notifications?" prompt shouldn't hold up the refresh.
+        let askForPushes = !friends.isEmpty && isLive
+        Task {
+            if askForPushes { _ = await PushDelegate.requestAndRegister() }
+            await PushDelegate.registerIfAllowed()
+        }
+    }
+
+    private nonisolated static func result<T>(_ work: () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await work()) } catch { return .failure(error) }
+    }
+
+    /// My own posts show up in the friends feed too, unless they're "just me".
+    private static func feedPosts(_ recent: [Post], me: Person) -> [Post] {
+        recent.filter { !($0.author.id == me.id && $0.visibility == .justMe) }
     }
 
     /// Start downloading feed / profile thumbnails and avatars in the background,
@@ -238,9 +294,12 @@ final class AppStore {
 
     func refreshFeeds() async throws {
         // my own posts show up too (in the feed unless "just me", in explore when "everyone")
-        let recent = try await service.feed(from: friends.map(\.id) + [me.id], since: Self.feedWindow)
-        feed = recent.filter { !($0.author.id == me.id && $0.visibility == .justMe) }
-        explore = try await service.explore()
+        let me = me, service = service, authors = friends.map(\.id) + [me.id]
+        async let recent = service.feed(from: authors, since: Self.feedWindow)
+        async let everyone = service.explore()
+        let (r, e) = try await (recent, everyone)
+        feed = Self.feedPosts(r, me: me)
+        explore = e
     }
 
     /// Put one of my posts where it belongs right away (after posting / changing who sees it),
@@ -302,7 +361,8 @@ final class AppStore {
     // MARK: likes
 
     func refreshLikes() async throws {
-        let ids = Array(Set((myPosts + feed + explore + Array(boardPosts.values)).map(\.id)))
+        // saved posts by ID from the scrapbooks, so this doesn't have to wait for them to load
+        let ids = Array(Set((myPosts + feed + explore).map(\.id) + boards.flatMap(\.postIDs)))
         async let counts = social.commentCounts(on: ids)
         let info = try await social.likes(on: ids)
         liked = info.mine

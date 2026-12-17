@@ -22,6 +22,8 @@ struct LibraryPicker: View {
     @State private var ready: (id: String, image: CGImage)?
     @State private var readying: Task<CGImage?, Never>?
     @State private var error: String?
+    /// Pics whose file says they were made with AI (AIImageCheck). They can't go on to the editor.
+    @State private var aiMade: Set<String> = []
     @State private var showWhole = true   // opens showing the whole pic; ⤢ fills the square
     // editing step (same screen, no second hand-off)
     @State private var base: CGImage?
@@ -85,10 +87,10 @@ struct LibraryPicker: View {
                     .overlay { if loadingFull { ProgressView().controlSize(.small).tint(theme.bg) } }
                 .font(PhFont.bold(15)).foregroundStyle(theme.bg)
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Pill().fill(theme.ink.opacity(selected == nil ? 0.35 : 1)))
+                .background(Pill().fill(theme.ink.opacity(selected == nil || isAIMade ? 0.35 : 1)))
             }
             .buttonStyle(SquishStyle())
-            .disabled(selected == nil || loadingFull)
+            .disabled(selected == nil || loadingFull || isAIMade)
         }
         .padding(.horizontal, Metrics.margin)
         .padding(.vertical, 10)
@@ -229,6 +231,8 @@ struct LibraryPicker: View {
 
     private static let slide = Animation.spring(response: 0.38, dampingFraction: 0.92)
 
+    private var isAIMade: Bool { selected.map { aiMade.contains($0.localIdentifier) } ?? false }
+
     private func choose(_ asset: PHAsset) {
         guard selected?.localIdentifier != asset.localIdentifier else { return }
         selected = asset
@@ -245,15 +249,26 @@ struct LibraryPicker: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return nil }
             let image = await loadFull(asset)
-            if let image, !Task.isCancelled, selected?.localIdentifier == id { ready = (id, image) }
+            guard !Task.isCancelled, selected?.localIdentifier == id else { return image }
+            if aiMade.contains(id) { error = AIImageCheck.message }   // tell them now, not after "next"
+            else if let image { ready = (id, image) }
             return image
         }
     }
 
     /// Bytes → decoded, downsized pic, off the main thread so nothing stutters.
+    /// Reads the original file for AI labels at the same time, while its metadata is
+    /// still there (it's stripped before upload).
     private func loadFull(_ asset: PHAsset) async -> CGImage? {
         guard let data = await library.fullData(for: asset) else { return nil }
-        return await Task.detached(priority: .userInitiated) { PhotoProcessor.downsample(data) }.value
+        let (image, verdict) = await Task.detached(priority: .userInitiated) {
+            (PhotoProcessor.downsample(data), AIImageCheck.check(data))
+        }.value
+        if verdict.isAIMade {
+            print("[phodo] blocked a pic: \(verdict.reason ?? "")")
+            aiMade.insert(asset.localIdentifier)
+        }
+        return image
     }
 
     /// Full-size pic (downloads from iCloud if needed) → editor.
@@ -267,10 +282,9 @@ struct LibraryPicker: View {
             if image == nil { image = await loadFull(selected) }
             loadingFull = false
         }
-        guard let image, self.selected?.localIdentifier == id else {
-            if self.selected?.localIdentifier == id { error = "couldn't open that pic, try another" }
-            return
-        }
+        guard self.selected?.localIdentifier == id else { return }
+        if aiMade.contains(id) { error = AIImageCheck.message; return }
+        guard let image else { error = "couldn't open that pic, try another"; return }
         edits = EditSettings()
         withAnimation(Self.slide) { base = image }
     }

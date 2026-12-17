@@ -567,3 +567,99 @@ final class OwnPostsInFeedsTests: XCTestCase {
         XCTAssertTrue(store.explore.contains { $0.id == mine.id })
     }
 }
+
+/// "Real pics only": AIImageCheck reads the labels AI tools leave in their files.
+final class AIImageCheckTests: XCTestCase {
+    private let iptcNS = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/" as CFString
+
+    private func pixels() -> CGImage {
+        let size = CGSize(width: 64, height: 48)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format)
+            .image { ctx in UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size)) }.cgImage!
+    }
+
+    /// An image file with these properties (EXIF/TIFF/PNG) and, optionally, an IPTC digital source type in XMP.
+    private func file(_ type: UTType = .jpeg, properties: [String: Any] = [:], sourceType: String? = nil) -> Data {
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil)!
+        if let sourceType {
+            let meta = CGImageMetadataCreateMutable()
+            XCTAssertTrue(CGImageMetadataRegisterNamespaceForPrefix(meta, iptcNS, "Iptc4xmpExt" as CFString, nil))
+            let uri = "http://cv.iptc.org/newscodes/digitalsourcetype/\(sourceType)" as CFString
+            XCTAssertTrue(CGImageMetadataSetValueWithPath(meta, nil, "Iptc4xmpExt:DigitalSourceType" as CFString, uri))
+            CGImageDestinationAddImageAndMetadata(dest, pixels(), meta, properties as CFDictionary)
+        } else {
+            CGImageDestinationAddImage(dest, pixels(), properties as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return out as Data
+    }
+
+    private func camera(software: String = "18.2") -> [String: Any] {
+        [kCGImagePropertyTIFFDictionary as String: [
+            kCGImagePropertyTIFFMake as String: "Apple",
+            kCGImagePropertyTIFFModel as String: "iPhone 18 Pro",
+            kCGImagePropertyTIFFSoftware as String: software,
+        ]]
+    }
+
+    func testRealCameraPhotoPasses() {
+        XCTAssertEqual(AIImageCheck.check(file(properties: camera())), .clean)
+    }
+
+    func testScreenshotWithNoMetadataPasses() {
+        // no label proves nothing: left for the detector later, not blocked
+        XCTAssertEqual(AIImageCheck.check(file(.png)), .clean)
+    }
+
+    func testIPTCGeneratedLabelIsBlocked() {
+        let verdict = AIImageCheck.check(file(sourceType: "trainedAlgorithmicMedia"))
+        XCTAssertTrue(verdict.isAIMade, "XMP DigitalSourceType = trainedAlgorithmicMedia")
+    }
+
+    func testAITouchUpOnRealPhotoPasses() {
+        // Clean Up / generative fill on a real photo: still your pic
+        let data = file(properties: camera(), sourceType: "compositeWithTrainedAlgorithmicMedia")
+        XCTAssertFalse(AIImageCheck.check(data).isAIMade)
+    }
+
+    func testContentCredentialsLabelIsBlocked() {
+        // a C2PA manifest carries the same IPTC code as text inside its JUMBF box
+        var data = file(properties: camera())
+        data.append(Data("jumbc2pa...c2pa.actions...\"digitalSourceType\":\"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia\"".utf8))
+        XCTAssertTrue(AIImageCheck.check(data).isAIMade)
+    }
+
+    func testAIToolInSoftwareFieldIsBlocked() {
+        let verdict = AIImageCheck.check(file(properties: camera(software: "Image Playground 1.0")))
+        XCTAssertEqual(verdict.reason, "made with image playground")
+    }
+
+    func testAIToolInPNGSoftwareIsBlocked() {
+        let props = [kCGImagePropertyPNGDictionary as String: [kCGImagePropertyPNGSoftware as String: "Midjourney"]]
+        XCTAssertTrue(AIImageCheck.check(file(.png, properties: props)).isAIMade)
+    }
+
+    func testToolNameInCaptionIsNotBlocked() {
+        // someone writing about an AI tool in the description isn't the same as the file being made by one
+        let props = [kCGImagePropertyTIFFDictionary as String: [
+            kCGImagePropertyTIFFMake as String: "Apple",
+            kCGImagePropertyTIFFImageDescription as String: "outfit inspired by a midjourney pic",
+        ]]
+        XCTAssertEqual(AIImageCheck.check(file(properties: props)), .clean)
+    }
+
+    func testStableDiffusionPromptChunkIsBlocked() {
+        var data = file(.png)
+        data.append(Data("\u{0}\u{0}\u{0}\u{20}tEXtparameters\u{0}a cat in a hat, steps: 20".utf8))
+        XCTAssertEqual(AIImageCheck.check(data).reason, "Stable Diffusion prompt")
+    }
+
+    func testPromptChunkTextInAJPEGIsIgnored() {
+        // only PNGs carry those chunks; in other files it's just bytes
+        var data = file(properties: camera())
+        data.append(Data("tEXtparameters".utf8))
+        XCTAssertEqual(AIImageCheck.check(data), .clean)
+    }
+}
