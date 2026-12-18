@@ -31,6 +31,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     /// Ask (only shows the system popup the first time), then register with Apple.
     @MainActor
     static func requestAndRegister() async -> Bool {
+        // unit tests: there's no one to tap "allow", and the popup would wait forever
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
         let center = UNUserNotificationCenter.current()
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         if granted { UIApplication.shared.registerForRemoteNotifications() }

@@ -1,0 +1,13 @@
+{
+  "name": "phodo-admin-dev",
+  "private": true,
+  "description": "Local test bed for the admin dashboard: in-memory Postgres (PGlite) with all migrations + fake users. Never touches Supabase.",
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}

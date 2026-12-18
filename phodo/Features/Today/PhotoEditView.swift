@@ -13,6 +13,9 @@ struct PhotoEditView: View {
     var isNew = false
     let onDone: () -> Void
     var onToss: () -> Void = {}
+    /// Set when the editor lives inside the gallery picker: "back" returns to the grid
+    /// instead of closing everything.
+    var onBack: (() -> Void)? = nil
 
     @State private var draft = EditSettings()
     @State private var section = 0                    // 0 filters, 1 adjust, 2 crop
@@ -55,7 +58,8 @@ struct PhotoEditView: View {
 
     private var header: some View {
         HStack {
-            Button(isNew ? "toss it" : "cancel") {
+            Button(onBack != nil ? "back" : (isNew ? "toss it" : "cancel")) {
+                if let onBack { onBack(); return }
                 if isNew { onToss() }
                 dismiss()
             }
@@ -66,7 +70,7 @@ struct PhotoEditView: View {
             Button { settings = draft; onDone(); dismiss() } label: {
                 Text("use it ✓").font(PhFont.bold(15)).foregroundStyle(theme.bg)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(theme.ink))
+                    .background(Pill().fill(theme.ink))
             }
             .buttonStyle(SquishStyle())
         }
@@ -137,8 +141,8 @@ struct PhotoEditView: View {
                                 else { theme.photoTint }
                             }
                             .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .stroke(theme.ink, lineWidth: draft.mood == m ? 2.5 : Metrics.line))
                             Text(m == .none ? "original" : m.rawValue)
                                 .font(PhFont.mono(12))

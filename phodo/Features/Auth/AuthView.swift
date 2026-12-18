@@ -81,6 +81,7 @@ struct AuthView: View {
             }
         }
         .foregroundStyle(theme.ink)
+        .readableWidth(560)
         .phodoPage()
         .onAppear { errorText = store.loadError }
         .toolbar {

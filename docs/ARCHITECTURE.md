@@ -32,6 +32,7 @@ This is the map of the app: what each piece does, how a post moves from your cam
 | Light *and* dark color presets (phodo ignores the phone's dark mode) | ✅ see `docs/images/theme-gallery.png` |
 | Friend requests UI, reactions, comments, report/block UI | ⏳ |
 | Bundled fonts (Bricolage Grotesque, DM Mono) | ⏳ falls back to system fonts |
+| Admin dashboard (signups, moderation queue, hide/delete posts) at phodo.app/admin | ✅ migration `0012` + `admin` edge function, see [ADMIN.md](ADMIN.md) |
 
 ---
 
@@ -322,6 +323,9 @@ erDiagram
 | Comments on your post | ✅ | ✅ | ❌ |
 | Your boards | ✅ | ❌ | ❌ |
 | Your username / name / bio | ✅ | ✅ | ✅ (so friends can find you) |
+| A post the admin hid (`hidden_by_admin`) | ✅ | ❌ | ❌ |
+
+The admin dashboard reads through the `admin` edge function with the service key. It never shows "just me" posts unless they were reported. See [ADMIN.md](ADMIN.md).
 
 ---
 

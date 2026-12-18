@@ -499,15 +499,21 @@ final class CommentRulesTests: XCTestCase {
     func testCommentingInDemoMode() async throws {
         let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         let post = SampleData.friendPosts()[0]
-        let before = await store.comments(on: post)
+        let before = await store.loadComments(on: post)
+        XCTAssertEqual(store.commentCount(post.id), before.count)
         let c = try await store.addComment("  so cute  ", on: post)
         XCTAssertEqual(c.text, "so cute")
-        let after = await store.comments(on: post)
+        // the cache and the count update right away, no reload needed
+        XCTAssertEqual(store.cachedComments(on: post).count, before.count + 1)
+        XCTAssertEqual(store.commentCount(post.id), before.count + 1)
+        let after = await store.loadComments(on: post)
         XCTAssertEqual(after.count, before.count + 1)
         do { _ = try await store.addComment("wtf", on: post); XCTFail("should be stopped") }
         catch { XCTAssertEqual(error as? CommentRules.Problem, .notNice) }
         XCTAssertTrue(store.canDelete(c, on: post))
         XCTAssertFalse(store.canDelete(before[0], on: post))
+        await store.deleteComment(c)
+        XCTAssertEqual(store.commentCount(post.id), before.count)
     }
 }
 
@@ -533,5 +539,127 @@ final class SearchAndSuggestionTests: XCTestCase {
         await store.addFriend(first[0].person)
         let after = await store.suggestions()
         XCTAssertFalse(after.contains { $0.id == first[0].id })
+    }
+}
+
+final class OwnPostsInFeedsTests: XCTestCase {
+    @MainActor
+    func testMyPostsShowInFriendsFeedAndExplore() async throws {
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        try await store.publish(PostDraft(caption: "hi it's me", tags: [], visibility: .everyone, photo: nil))
+        let mine = try XCTUnwrap(store.myPosts.first { $0.caption == "hi it's me" })
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id }, "friends feed")
+        XCTAssertTrue(store.explore.contains { $0.id == mine.id }, "explore")
+        XCTAssertEqual(store.newFeedCount, store.feed.filter { $0.author.id != store.me.id && $0.createdAt > store.feedSeenAt }.count,
+                       "my own post never counts as new")
+
+        await store.setVisibility(mine, to: .friends)
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id })
+        XCTAssertFalse(store.explore.contains { $0.id == mine.id })
+
+        await store.setVisibility(store.myPosts.first { $0.id == mine.id }!, to: .justMe)
+        XCTAssertFalse(store.feed.contains { $0.id == mine.id })
+
+        // still there after a full reload
+        await store.setVisibility(store.myPosts.first { $0.id == mine.id }!, to: .everyone)
+        try await store.refreshFeeds()
+        XCTAssertTrue(store.feed.contains { $0.id == mine.id })
+        XCTAssertTrue(store.explore.contains { $0.id == mine.id })
+    }
+}
+
+/// "Real pics only": AIImageCheck reads the labels AI tools leave in their files.
+final class AIImageCheckTests: XCTestCase {
+    private let iptcNS = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/" as CFString
+
+    private func pixels() -> CGImage {
+        let size = CGSize(width: 64, height: 48)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format)
+            .image { ctx in UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size)) }.cgImage!
+    }
+
+    /// An image file with these properties (EXIF/TIFF/PNG) and, optionally, an IPTC digital source type in XMP.
+    private func file(_ type: UTType = .jpeg, properties: [String: Any] = [:], sourceType: String? = nil) -> Data {
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil)!
+        if let sourceType {
+            let meta = CGImageMetadataCreateMutable()
+            XCTAssertTrue(CGImageMetadataRegisterNamespaceForPrefix(meta, iptcNS, "Iptc4xmpExt" as CFString, nil))
+            let uri = "http://cv.iptc.org/newscodes/digitalsourcetype/\(sourceType)" as CFString
+            XCTAssertTrue(CGImageMetadataSetValueWithPath(meta, nil, "Iptc4xmpExt:DigitalSourceType" as CFString, uri))
+            CGImageDestinationAddImageAndMetadata(dest, pixels(), meta, properties as CFDictionary)
+        } else {
+            CGImageDestinationAddImage(dest, pixels(), properties as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return out as Data
+    }
+
+    private func camera(software: String = "18.2") -> [String: Any] {
+        [kCGImagePropertyTIFFDictionary as String: [
+            kCGImagePropertyTIFFMake as String: "Apple",
+            kCGImagePropertyTIFFModel as String: "iPhone 18 Pro",
+            kCGImagePropertyTIFFSoftware as String: software,
+        ]]
+    }
+
+    func testRealCameraPhotoPasses() {
+        XCTAssertEqual(AIImageCheck.check(file(properties: camera())), .clean)
+    }
+
+    func testScreenshotWithNoMetadataPasses() {
+        // no label proves nothing: left for the detector later, not blocked
+        XCTAssertEqual(AIImageCheck.check(file(.png)), .clean)
+    }
+
+    func testIPTCGeneratedLabelIsBlocked() {
+        let verdict = AIImageCheck.check(file(sourceType: "trainedAlgorithmicMedia"))
+        XCTAssertTrue(verdict.isAIMade, "XMP DigitalSourceType = trainedAlgorithmicMedia")
+    }
+
+    func testAITouchUpOnRealPhotoPasses() {
+        // Clean Up / generative fill on a real photo: still your pic
+        let data = file(properties: camera(), sourceType: "compositeWithTrainedAlgorithmicMedia")
+        XCTAssertFalse(AIImageCheck.check(data).isAIMade)
+    }
+
+    func testContentCredentialsLabelIsBlocked() {
+        // a C2PA manifest carries the same IPTC code as text inside its JUMBF box
+        var data = file(properties: camera())
+        data.append(Data("jumbc2pa...c2pa.actions...\"digitalSourceType\":\"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia\"".utf8))
+        XCTAssertTrue(AIImageCheck.check(data).isAIMade)
+    }
+
+    func testAIToolInSoftwareFieldIsBlocked() {
+        let verdict = AIImageCheck.check(file(properties: camera(software: "Image Playground 1.0")))
+        XCTAssertEqual(verdict.reason, "made with image playground")
+    }
+
+    func testAIToolInPNGSoftwareIsBlocked() {
+        let props = [kCGImagePropertyPNGDictionary as String: [kCGImagePropertyPNGSoftware as String: "Midjourney"]]
+        XCTAssertTrue(AIImageCheck.check(file(.png, properties: props)).isAIMade)
+    }
+
+    func testToolNameInCaptionIsNotBlocked() {
+        // someone writing about an AI tool in the description isn't the same as the file being made by one
+        let props = [kCGImagePropertyTIFFDictionary as String: [
+            kCGImagePropertyTIFFMake as String: "Apple",
+            kCGImagePropertyTIFFImageDescription as String: "outfit inspired by a midjourney pic",
+        ]]
+        XCTAssertEqual(AIImageCheck.check(file(properties: props)), .clean)
+    }
+
+    func testStableDiffusionPromptChunkIsBlocked() {
+        var data = file(.png)
+        data.append(Data("\u{0}\u{0}\u{0}\u{20}tEXtparameters\u{0}a cat in a hat, steps: 20".utf8))
+        XCTAssertEqual(AIImageCheck.check(data).reason, "Stable Diffusion prompt")
+    }
+
+    func testPromptChunkTextInAJPEGIsIgnored() {
+        // only PNGs carry those chunks; in other files it's just bytes
+        var data = file(properties: camera())
+        data.append(Data("tEXtparameters".utf8))
+        XCTAssertEqual(AIImageCheck.check(data), .clean)
     }
 }

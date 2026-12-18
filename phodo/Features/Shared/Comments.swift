@@ -17,8 +17,8 @@ struct CommentsPreview: View {
                     }
                     .lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Capsule().fill(theme.card))
-                    .overlay(Capsule().stroke(theme.ink, lineWidth: Metrics.line))
+                    .background(Pill().fill(theme.card))
+                    .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
                 }
                 HStack(spacing: 8) {
                     Image(systemName: "bubble.left").font(.system(size: 14, weight: .light))
@@ -30,8 +30,9 @@ struct CommentsPreview: View {
                 }
                 .foregroundStyle(theme.softInk)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Capsule().stroke(theme.ink.opacity(0.5),
-                                             style: StrokeStyle(lineWidth: Metrics.line, dash: [4, 3])))
+                .background(Pill().fill(theme.card.opacity(0.6)))
+                .overlay(Pill().stroke(theme.ink.opacity(0.5),
+                                          style: StrokeStyle(lineWidth: Metrics.line, dash: [4, 3])))
             }
             .foregroundStyle(theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -47,7 +48,9 @@ struct CommentsSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
     let post: Post
-    @Binding var comments: [Comment]
+
+    private var comments: [Comment] { store.cachedComments(on: post) }
+    private var loading: Bool { !store.hasLoadedComments(on: post) }
 
     @State private var text = ""
     @State private var problem: CommentRules.Problem?
@@ -73,7 +76,9 @@ struct CommentsSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if comments.isEmpty {
+                        if loading {
+                            ProgressView().frame(maxWidth: .infinity).padding(.top, 16)
+                        } else if comments.isEmpty {
                             Text("no comments yet. be the first ☾")
                                 .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
                                 .padding(.top, 8)
@@ -86,6 +91,13 @@ struct CommentsSheet: View {
                 .onChange(of: comments.count) {
                     if let last = comments.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
+                .onChange(of: typing) { _, now in
+                    guard now, let last = comments.last else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
             }
 
             composer
@@ -93,6 +105,8 @@ struct CommentsSheet: View {
         .foregroundStyle(theme.ink)
         .padding(.horizontal, Metrics.margin)
         .padding(.bottom, 10)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: comments.map(\.id))
+        .task { await store.loadComments(on: post) }   // shows what's cached right away, then freshens
         .background(theme.bg.ignoresSafeArea())
         .sensoryFeedback(.success, trigger: sent)
         .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
@@ -123,7 +137,6 @@ struct CommentsSheet: View {
         .contextMenu {
             if store.canDelete(c, on: post) {
                 Button("delete", systemImage: "trash", role: .destructive) {
-                    withAnimation { comments.removeAll { $0.id == c.id } }
                     Task { await store.deleteComment(c) }
                 }
             }
@@ -142,8 +155,8 @@ struct CommentsSheet: View {
                         Button { text = pick; problem = nil; typing = true } label: {
                             Text(pick).font(PhFont.mono(13))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(Capsule().fill(theme.chip))
-                                .overlay(Capsule().stroke(theme.ink, lineWidth: Metrics.line))
+                                .background(Pill().fill(theme.chip))
+                                .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
                         }
                         .buttonStyle(SquishStyle())
                     }
@@ -180,8 +193,8 @@ struct CommentsSheet: View {
                 .accessibilityLabel("send")
             }
             .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
-            .background(Capsule().fill(theme.card))
-            .overlay(Capsule().stroke(theme.ink, lineWidth: Metrics.line))
+            .background(Pill().fill(theme.card))
+            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
 
             if let message = problem?.message ?? (failed ? "couldn't post that. try again?" : nil) {
                 Text(message).font(PhFont.mono(12)).foregroundStyle(theme.ink)
@@ -198,8 +211,7 @@ struct CommentsSheet: View {
         Task {
             defer { sending = false }
             do {
-                let c = try await store.addComment(draft, on: post)
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { comments.append(c) }
+                _ = try await store.addComment(draft, on: post)
                 text = ""
                 sent += 1
             } catch let p as CommentRules.Problem {
@@ -211,15 +223,5 @@ struct CommentsSheet: View {
     }
 }
 
-/// The comments sheet opened straight from a post in a grid (the speech-bubble button):
-/// loads the comments itself.
-struct PostComments: View {
-    @Environment(AppStore.self) private var store
-    let post: Post
-    @State private var comments: [Comment] = []
-
-    var body: some View {
-        CommentsSheet(post: post, comments: $comments)
-            .task { comments = await store.comments(on: post) }
-    }
-}
+/// The comments sheet opened straight from a post in a grid (the speech-bubble button).
+typealias PostComments = CommentsSheet

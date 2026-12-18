@@ -7,24 +7,35 @@ struct OpenDay: Identifiable, Hashable {
     var id: String { day.key }
 }
 
-/// Tab 3: your profile, with a pics / journal toggle.
+/// Your profile, with a pics / journal / scrapbooks toggle.
 struct ProfileView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
-    @State private var mode = 0              // 0 pics, 1 journal
+    @State private var mode = 0              // 0 pics, 1 journal, 2 scrapbooks
     @State private var showSettings = false
     @State private var openDay: OpenDay?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                header
-                if !store.me.bio.isEmpty { Text(store.me.bio).font(PhFont.body(19)) }
-                StatsRow(stats: store.myStats)
-                PillToggle(options: ["pics", "journal"], selection: $mode)
-                InkLine()
+                ProfileCover(person: store.me, stats: store.myStats, kaomoji: store.me.face,
+                             trim: PixelTrim(rawValue: store.me.nameTrim),
+                             note: store.me.location, bio: store.me.bio) {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "line.3.horizontal").font(.system(size: 16, weight: .light))
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(theme.card))
+                            .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                    }
+                    .buttonStyle(SquishStyle())
+                    .accessibilityLabel("settings")
+                }
+                NotebookTabs(tabs: [("photo.on.rectangle", "pics"), ("calendar", "journal"), ("book.closed", "scrapbooks")],
+                             selection: $mode)
 
-                if store.myPosts.isEmpty {
+                if mode == 2 {
+                    ScrapbooksSection()
+                } else if store.myPosts.isEmpty {
                     Text("your posts will live here. go make today's ☾")
                         .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
                 } else if mode == 0 {
@@ -39,7 +50,7 @@ struct ProfileView: View {
             .foregroundStyle(theme.ink)
             .padding(.top, 12).padding(.bottom, 24)
         }
-        .refreshable { await Task { await store.load() }.value }   // own task: SwiftUI cancels refresh tasks when the screen updates mid-refresh
+        .catRefreshable { await store.load() }   // the cat circle instead of the grey spinner
         .phodoPage()
         .sheet(isPresented: $showSettings) { SettingsSheet().environment(\.theme, theme) }
         .sheet(item: $openDay) { open in
@@ -52,8 +63,10 @@ struct ProfileView: View {
             Avatar(person: store.me, size: 76)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("@\(store.me.username)").font(PhFont.title(30)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(store.me.displayName).font(PhFont.body(18))
+                // the name you chose is the big one; your @ sits under it
+                Text(store.me.displayName.isEmpty ? store.me.username : store.me.displayName)
+                    .font(PhFont.title(30)).lineLimit(1).minimumScaleFactor(0.6)
+                Text("@\(store.me.username)").font(PhFont.body(18))
                 Text("\(store.daysPosted) days posted" + (store.me.location.isEmpty ? "" : " · \(store.me.location)"))
                     .font(PhFont.mono(13)).foregroundStyle(theme.softInk)
             }
@@ -130,8 +143,8 @@ struct JournalCalendar: View {
                         Text("\(d)").font(PhFont.mono(14))
                             .foregroundStyle(post != nil ? theme.bg : theme.ink)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(post != nil ? theme.ink : theme.sunken))
-                            .overlay(RoundedRectangle(cornerRadius: 10)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(post != nil ? theme.ink : theme.sunken))
+                            .overlay(RoundedRectangle(cornerRadius: 4)
                                 .stroke(day == .today ? theme.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
@@ -146,12 +159,11 @@ struct EditProfileSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
+    @State private var kaomoji = ""
+    @State private var pixelTrim = ""
     @State private var name = ""
     @State private var bio = ""
     @State private var location = ""
-    @State private var avatarItem: PhotosPickerItem?
-    @State private var uploadingAvatar = false
-    @State private var avatarError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -161,35 +173,24 @@ struct EditProfileSheet: View {
                 Button("cancel") { dismiss() }.font(PhFont.mono(15))
             }
 
-            // profile pic
-            PhotosPicker(selection: $avatarItem, matching: .images) {
-                HStack(spacing: 16) {
-                    Avatar(person: store.me, size: 76)
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: uploadingAvatar ? "hourglass" : "camera")
-                                .font(.system(size: 11, weight: .medium)).foregroundStyle(theme.bg)
-                                .frame(width: 24, height: 24)
-                                .background(Circle().fill(theme.ink))
-                        }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(uploadingAvatar ? "saving…" : "change profile pic").font(PhFont.bold(17))
-                        Text("it gets cropped to a square").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(uploadingAvatar)
-            .accessibilityLabel("change profile picture")
-            if let avatarError { Text(avatarError).font(PhFont.mono(13)) }
+            AvatarPickerRow()
 
             field("name", $name)
             field("bio", $bio)
             field("where", $location)
+
+            VStack(alignment: .leading, spacing: 8) {
+                FieldLabel("trim under your name")
+                TrimPicker(selection: $pixelTrim)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                FieldLabel("your face")
+                FacePicker(selection: $kaomoji)
+            }
             Spacer()
             Button("save") {
                 store.me.displayName = name; store.me.bio = bio; store.me.location = location
+                store.me.nameTrim = pixelTrim; store.me.face = kaomoji
                 Task { await store.saveProfile() }
                 dismiss()
             }
@@ -198,25 +199,9 @@ struct EditProfileSheet: View {
         .foregroundStyle(theme.ink)
         .padding(.top, 28)
         .phodoPage()
-        .onAppear { name = store.me.displayName; bio = store.me.bio; location = store.me.location }
-        .onChange(of: avatarItem) { _, item in Task { await setAvatar(item) } }
-    }
-
-    /// Picked photo → center square → 512px JPEG (no metadata) → upload.
-    private func setAvatar(_ item: PhotosPickerItem?) async {
-        guard let item, let data = try? await item.loadTransferable(type: Data.self),
-              let base = PhotoProcessor.downsample(data, maxPixel: 1024) else { return }
-        var square = EditSettings()
-        square.aspect = .square
-        let cropped = PhotoProcessor.resize(PhotoEditor.render(base, square), maxPixel: 512)
-        guard let jpeg = PhotoProcessor.encodeJPEG(cropped, quality: 0.85) else { return }
-        uploadingAvatar = true
-        defer { uploadingAvatar = false; avatarItem = nil }
-        do {
-            try await store.setAvatar(jpeg)
-            avatarError = nil
-        } catch {
-            avatarError = "couldn't save that pic, try again"
+        .onAppear {
+            name = store.me.displayName; bio = store.me.bio; location = store.me.location
+            pixelTrim = store.me.nameTrim; kaomoji = store.me.face
         }
     }
 
@@ -275,11 +260,12 @@ struct SettingsSheet: View {
                                  set: { on in Task { await store.setNotifyRequests(on) } })) {
                 Text("when someone adds me").font(PhFont.body(18))
             }
-            Text("friends' posts ping you. tap 🔔 on someone to mute them").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
+            Text("friends' posts ping you. tap the bell on someone to mute them").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
             FieldLabel("camera")
             Toggle(isOn: $saveShots) {
                 Text("save pics I take to my phone").font(PhFont.body(18))
             }
+            if store.isOwner { PingEveryone() }
             InkLine()
             Button("sign out") { dismiss(); Task { await store.signOut() } }
                 .font(PhFont.mono(15))
@@ -312,4 +298,73 @@ struct SettingsSheet: View {
 
     @State private var confirmDelete = false
     @State private var deleteError: String?
+}
+
+/// Only @camicat sees this: send one notification to everyone with notifications on.
+private struct PingEveryone: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.theme) private var theme
+    @State private var title = "phodo ☾"
+    @State private var message = "see what your friends are up to"
+    @State private var reach: Int?
+    @State private var working = false
+    @State private var result: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FieldLabel("ping everyone · only you see this")
+            VStack(spacing: 8) {
+                TextField("", text: $title, prompt: Text("title").foregroundStyle(theme.softInk.opacity(0.7)))
+                    .font(PhFont.bold(18))
+                InkLine()
+                TextField("", text: $message, prompt: Text("message").foregroundStyle(theme.softInk.opacity(0.7)), axis: .vertical)
+                    .font(PhFont.body(18)).lineLimit(1...3)
+                InkLine()
+            }
+            .textInputAutocapitalization(.never)
+            .onChange(of: title) { if title.count > 40 { title = String(title.prefix(40)) } }
+            .onChange(of: message) { if message.count > 140 { message = String(message.prefix(140)) } }
+
+            Button {
+                Task { await check() }
+            } label: {
+                Text(working ? "checking…" : "send to everyone…").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(OutlineButtonStyle())
+            .disabled(working || clean(title).isEmpty || clean(message).isEmpty)
+
+            if let result { Text(result).font(PhFont.mono(13)).foregroundStyle(theme.softInk) }
+        }
+        .alert("send to \(reach ?? 0) \(reach == 1 ? "person" : "people")?",
+               isPresented: Binding(get: { reach != nil }, set: { if !$0 { reach = nil } })) {
+            Button("cancel", role: .cancel) {}
+            Button("send it") { Task { await send() } }
+        } message: {
+            Text("\(clean(title)): \(clean(message))\n\neveryone with notifications on gets this. it can't be unsent.")
+        }
+    }
+
+    private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func check() async {
+        working = true; result = nil
+        defer { working = false }
+        do {
+            let n = try await store.broadcastReach(title: clean(title), body: clean(message))
+            if n == 0 { result = "no one has notifications on yet" } else { reach = n }
+        } catch {
+            result = "couldn't check: \(error.localizedDescription.lowercased())"
+        }
+    }
+
+    private func send() async {
+        working = true
+        defer { working = false }
+        do {
+            let n = try await store.broadcast(title: clean(title), body: clean(message))
+            result = "sent to \(n) \(n == 1 ? "person" : "people") ✓"
+        } catch {
+            result = "didn't send: \(error.localizedDescription.lowercased())"
+        }
+    }
 }

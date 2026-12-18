@@ -33,6 +33,8 @@ protocol SocialService {
     // comments (tiny ones — 30 characters, checked by CommentRules here and in the database)
     /// Oldest first. Only on posts I'm allowed to see; blocked people's are hidden.
     func comments(on postID: UUID) async throws -> [Comment]
+    /// How many comments each post has (only posts you can see count).
+    func commentCounts(on postIDs: [UUID]) async throws -> [UUID: Int]
     func addComment(_ comment: Comment) async throws
     /// Mine, or anyone's on my post.
     func deleteComment(_ id: UUID) async throws
@@ -45,6 +47,9 @@ protocol SocialService {
     func setNotifyRequests(_ on: Bool) async throws
     /// Ask the server to send a push. kind: "post" (id = post), "request" / "accept" (id = person).
     func notify(_ kind: String, id: UUID) async
+    /// Owner only: ping everyone with notifications on. `dry` just counts them.
+    /// Returns how many people it goes to.
+    func broadcast(title: String, body: String, dry: Bool) async throws -> Int
 
     // safety
     func report(post: UUID?, user: UUID, reason: String) async throws
@@ -66,7 +71,7 @@ final class SupabaseSocialService: SocialService {
     }
 
     private typealias ProfileLite = SupabasePostService.AuthorRow
-    private static let lite = "id, username, display_name, avatar_path"
+    private static let lite = "id, username, display_name, avatar_path, name_trim, face"
 
     private func people(_ rows: [ProfileLite]) async throws -> [Person] {
         let urls = try await Signer.sign(client, bucket: "avatars", paths: rows.compactMap(\.avatar_path))
@@ -74,6 +79,8 @@ final class SupabaseSocialService: SocialService {
             var p = Person(id: $0.id, username: $0.username, displayName: $0.display_name)
             p.avatarPath = $0.avatar_path
             p.avatarURL = $0.avatar_path.flatMap { urls[$0] }
+            p.nameTrim = $0.name_trim ?? ""
+            p.face = $0.face ?? ""
             return p
         }
     }
@@ -238,6 +245,20 @@ final class SupabaseSocialService: SocialService {
         }
     }
 
+    func commentCounts(on postIDs: [UUID]) async throws -> [UUID: Int] {
+        guard !postIDs.isEmpty else { return [:] }
+        struct Row: Decodable { let post_id: UUID }
+        var counts: [UUID: Int] = [:]
+        // in chunks so the URL stays short
+        for start in stride(from: 0, to: postIDs.count, by: 100) {
+            let chunk = postIDs[start..<min(start + 100, postIDs.count)]
+            let rows: [Row] = try await client.from("comments").select("post_id")
+                .in("post_id", values: chunk.map(\.lower)).limit(5000).execute().value
+            for r in rows { counts[r.post_id, default: 0] += 1 }
+        }
+        return counts
+    }
+
     func addComment(_ comment: Comment) async throws {
         struct New: Encodable { let id: UUID; let post_id: UUID; let body: String }
         do {
@@ -290,6 +311,14 @@ final class SupabaseSocialService: SocialService {
         } catch {
             print("[phodo] notify \(kind) failed: \(error)")   // a missed push shouldn't break posting
         }
+    }
+
+    func broadcast(title: String, body: String, dry: Bool) async throws -> Int {
+        struct Req: Encodable { let type = "broadcast"; let title: String; let body: String; let dry: Bool }
+        struct Res: Decodable { let people: Int }
+        let res: Res = try await client.functions.invoke(
+            "notify", options: FunctionInvokeOptions(body: Req(title: title, body: body, dry: dry)))
+        return res.people
     }
 
     // MARK: safety
@@ -396,6 +425,9 @@ final class MockSocialService: SocialService {
         commentsByPost[postID] = seeded
         return seeded
     }
+    func commentCounts(on postIDs: [UUID]) async throws -> [UUID: Int] {
+        Dictionary(uniqueKeysWithValues: postIDs.map { ($0, commentsByPost[$0]?.count ?? 2) })
+    }
     func addComment(_ comment: Comment) async throws {
         if CommentRules.isFlagged(comment.text) { throw CommentRules.Problem.notNice }
         commentsByPost[comment.postID, default: []].append(comment)
@@ -412,6 +444,7 @@ final class MockSocialService: SocialService {
     }
     func setNotifyRequests(_ on: Bool) async throws {}
     func notify(_ kind: String, id: UUID) async {}
+    func broadcast(title: String, body: String, dry: Bool) async throws -> Int { 9 }
 
     func report(post: UUID?, user: UUID, reason: String) async throws {}
     func block(_ id: UUID) async throws { conns.removeAll { $0.id == id } }

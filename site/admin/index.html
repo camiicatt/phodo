@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>phodo · admin</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/admin/admin.css">
+<script src="/admin/config.js"></script>
+<script type="module" src="/admin/admin.js"></script>
+</head>
+<body>
+<header class="top">
+  <a href="/" class="home"><img src="/icon.png" alt="" width="32" height="32"> phodo <span class="mono">admin</span></a>
+  <div class="who mono" id="who"></div>
+</header>
+
+<!-- sign in -->
+<section id="signin" class="card narrow" hidden>
+  <h2>sign in</h2>
+  <p class="mono">same email code as the app. only admin accounts get in.</p>
+  <form id="emailForm">
+    <input id="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+    <button class="pill">send code</button>
+  </form>
+  <form id="codeForm" hidden>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" required>
+    <button class="pill">sign in</button>
+  </form>
+  <p class="mono err" id="signinMsg"></p>
+</section>
+
+<main id="app" hidden>
+  <section class="tiles" id="tiles"></section>
+
+  <section class="charts">
+    <div class="card chart" id="chartSignups"></div>
+    <div class="card chart" id="chartPosts"></div>
+    <div class="card chart" id="chartPosters"></div>
+  </section>
+
+  <section>
+    <div class="sectionhead">
+      <h2>moderation <span class="count" id="queueCount"></span></h2>
+      <div class="chips" id="queueFilter" role="tablist"></div>
+    </div>
+    <div id="queue" class="queue"></div>
+  </section>
+
+  <section>
+    <div class="sectionhead"><h2>newest people</h2></div>
+    <div class="card tablewrap"><table id="users"></table></div>
+  </section>
+</main>
+
+<!-- one person, in detail -->
+<dialog id="userDialog"><div id="userBody"></div></dialog>
+<div id="toast" class="toast" hidden></div>
+</body>
+</html>

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Tab 4: saved collections, Pinterest-style. Saved to Supabase.
-/// Save anything by long-pressing a post (or the bookmark on friends' posts).
-struct BoardsView: View {
+/// Your scrapbooks: saved collections, shown as the third option on your profile
+/// (pics · journal · scrapbooks). Save anything by holding a post or tapping its bookmark.
+struct ScrapbooksSection: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
     @State private var selectedID: UUID?
@@ -15,11 +15,7 @@ struct BoardsView: View {
         let board = store.boards.first { $0.id == selectedID } ?? store.boards.first
         let posts = board?.postIDs.compactMap { store.post($0) } ?? []
 
-        ScrollView {
-            VStack(spacing: 22) {
-                ScreenHeader(title: board?.name ?? "scrapbooks",
-                             trailing: board == nil ? "" : "\(board!.isPublic ? "public · " : "")\(posts.count) saved")
-
+            VStack(spacing: 18) {
                 if let board {
                     HStack {
                         Toggle(isOn: Binding(get: { board.isPublic },
@@ -67,25 +63,23 @@ struct BoardsView: View {
                         .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
+                    Text(posts.count == 1 ? "1 saved" : "\(posts.count) saved")
+                        .font(PhFont.mono(13)).foregroundStyle(theme.softInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Masonry(items: posts, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.35 }) { post in
                         PostCard(post: post, showAuthor: true)
                     }
                 }
             }
             .foregroundStyle(theme.ink)
-            .padding(.top, 12).padding(.bottom, 24)
+        .textPrompt("new scrapbook", isPresented: $creating, text: $nameField,
+                    placeholder: "name it", confirm: "make it") {
+            Task { selectedID = await store.createBoard(named: nameField)?.id }
         }
-        .refreshable { await Task { await store.load() }.value }   // own task: SwiftUI cancels refresh tasks when the screen updates mid-refresh
-        .phodoPage()
-        .alert("new scrapbook", isPresented: $creating) {
-            TextField("name", text: $nameField).textInputAutocapitalization(.never)
-            Button("make it") { Task { selectedID = await store.createBoard(named: nameField)?.id } }
-            Button("cancel", role: .cancel) {}
-        }
-        .alert("rename scrapbook", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("name", text: $nameField).textInputAutocapitalization(.never)
-            Button("save") { if let b = renaming { Task { await store.renameBoard(b.id, to: nameField) } } }
-            Button("cancel", role: .cancel) {}
+        .textPrompt("rename scrapbook",
+                    isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                    text: $nameField, placeholder: "new name", confirm: "save") {
+            if let b = renaming { Task { await store.renameBoard(b.id, to: nameField) } }
         }
         .confirmationDialog("delete #\(deleting?.name ?? "")?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

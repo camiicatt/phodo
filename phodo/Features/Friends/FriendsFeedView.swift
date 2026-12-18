@@ -4,7 +4,7 @@ import SwiftUI
 struct FriendsFeedView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
-    @AppStorage("feedMode") private var mode = 0   // 0 friends, 1 explore
+    @State private var mode = 1   // 0 friends, 1 everyone (always opens on everyone)
     @State private var showFriends = false
     @State private var showSearch = false
     @Environment(\.scenePhase) private var scenePhase
@@ -12,14 +12,15 @@ struct FriendsFeedView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                ScreenHeader(title: mode == 0 ? "friends" : "explore",
+                ScreenHeader(title: mode == 0 ? "friends" : "everyone",
                              trailing: mode == 0 && store.newFeedCount > 0 ? "\(store.newFeedCount) new" : "") {
                     IconButton(symbol: "person.badge.plus", badge: store.incoming.count) { showFriends = true }
                         .accessibilityLabel(store.incoming.isEmpty ? "add friends" : "add friends, \(store.incoming.count) requests")
                 }
+                .tintedBand()
 
                 HStack(spacing: 10) {
-                    PillToggle(options: ["friends", "explore"], selection: $mode)
+                    PillToggle(options: ["friends", "everyone"], selection: $mode)
                     Spacer(minLength: 0)
                     IconButton(symbol: "magnifyingglass") { showSearch = true }
                         .accessibilityLabel("search tags and people")
@@ -30,7 +31,8 @@ struct FriendsFeedView: View {
             .foregroundStyle(theme.ink)
             .padding(.top, 12).padding(.bottom, 24)
         }
-        .refreshable { await Task { await store.load() }.value }   // own task: SwiftUI cancels refresh tasks when the screen updates mid-refresh
+        .scrollClipDisabled()   // lets the header band reach the screen edges
+        .catRefreshable { await store.load() }   // the cat circle instead of the grey spinner
         .phodoPage()
         // looked at it → those posts aren't "new" anymore next time
         .onDisappear { if mode == 0 { store.markFeedSeen() } }
@@ -48,7 +50,7 @@ struct FriendsFeedView: View {
 
     @ViewBuilder
     private var friendsFeed: some View {
-        if store.friends.isEmpty {
+        if store.feed.isEmpty && store.friends.isEmpty {
             emptyState(title: "it's quiet in here", note: "phodo is better with your people",
                        button: "find friends") { showFriends = true }
         } else if store.feed.isEmpty {

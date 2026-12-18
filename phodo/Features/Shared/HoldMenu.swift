@@ -221,7 +221,7 @@ private struct HoldMenuHost: ViewModifier {
         }
         .foregroundStyle(theme.bg)
         .padding(.horizontal, 18).padding(.vertical, 12)
-        .background(Capsule().fill(theme.ink))
+        .background(Pill().fill(theme.ink))
         .padding(.horizontal, Metrics.margin)
     }
 }
@@ -248,7 +248,7 @@ private struct Bubble: View {
                 .font(PhFont.mono(12))
                 .foregroundStyle(theme.bg)
                 .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(Capsule().fill(theme.ink))
+                .background(Pill().fill(theme.ink))
                 .fixedSize()
                 .offset(y: -34)
                 .opacity(on ? 1 : 0)

@@ -19,7 +19,7 @@ protocol PostService {
     func myPosts(_ me: Person) async throws -> [Post]
     /// Posts from these people created in the last day (includes missed-day posts).
     func feed(from authors: [UUID], since: Date) async throws -> [Post]
-    /// Recent "everyone" posts from people who aren't me.
+    /// Recent "everyone" posts, mine included.
     func explore() async throws -> [Post]
     func posts(ids: [UUID]) async throws -> [Post]
     /// Someone's posts that I'm allowed to see.

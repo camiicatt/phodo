@@ -5,6 +5,9 @@
 //   { "type": "request", "to": "<uuid>" }        → "@you wants to be friends"
 //   { "type": "accept",  "to": "<uuid>" }        → "@you accepted your request"
 //   { "type": "comment", "comment_id": "<uuid>" } → the post's owner: "@you: so cute"
+//   { "type": "broadcast", "title": "...", "body": "...", "dry": true|false }
+//        → everyone with notifications on. Only phodo's owner (OWNER_ID) can send it.
+//          dry: true just counts who would get it.
 //
 // The caller must be signed in (JWT verified by Supabase). Everything is
 // re-checked here with the database, so the app can't spam anyone.
@@ -27,6 +30,9 @@ const PRIVATE_KEY = (Deno.env.get("APNS_PRIVATE_KEY") ?? "").replace(/\\n/g, "\n
 const TOPIC = Deno.env.get("APNS_TOPIC") ?? "app.phodo";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+
+// @camicat — the only account allowed to ping everyone
+const OWNER_ID = "7f3b6736-5d7e-4b33-9fe5-54baa121223c";
 
 // ── Apple auth token (valid up to 1h; reuse for 50 min) ──
 let cached: { jwt: string; at: number } | null = null;
@@ -140,6 +146,19 @@ Deno.serve(async (req) => {
       data: { kind: "friend", from: user.id },
     });
     return json({ sent });
+  }
+
+  // phodo's owner → everyone with notifications on (announcements)
+  if (body.type === "broadcast") {
+    if (user.id !== OWNER_ID) return json({ error: "not allowed" }, 403);
+    const title = String(body.title ?? "").trim().slice(0, 40);
+    const text = String(body.body ?? "").trim().slice(0, 140);
+    if (!title || !text) return json({ error: "title and message needed" }, 400);
+    const { data: rows } = await admin.from("push_tokens").select("user_id").neq("user_id", user.id);
+    const people = [...new Set((rows ?? []).map((r) => r.user_id as string))];
+    if (body.dry) return json({ people: people.length, sent: 0 });
+    const sent = await pushTo(people, { title, body: text, data: { kind: "broadcast" } });
+    return json({ people: people.length, sent });
   }
 
   // someone commented → the post's owner

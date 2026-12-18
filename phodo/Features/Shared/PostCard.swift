@@ -27,13 +27,18 @@ struct PostCard: View {
     @State private var likeTaps = 0      // drives the vibration: only on your taps, never on load
 
     private var isMine: Bool { post.author.id == store.me.id }
+    private var posterTrim: PixelTrim? { PixelTrim(rawValue: isMine ? store.me.nameTrim : post.author.nameTrim) }
     private var liked: Bool { store.isLiked(post.id) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if post.hasPhoto {
+                let trim = PixelTrim(rawValue: isMine ? store.me.nameTrim : post.author.nameTrim)
                 PhotoTile(image: post.image, url: large ? (post.fullURL ?? post.thumbURL) : post.thumbURL,
-                          tint: post.tint, aspect: post.aspect, seed: post.id.hashValue)
+                          tint: post.tint, aspect: post.aspect, seed: post.id.hashValue,
+                          outlined: trim == nil)   // the trim is the border when there is one
+                    // every post wears its poster's profile trim
+                    .modifier(MineTrim(trim: trim))
                     .overlay {
                         Image(systemName: "heart.fill")
                             .font(.system(size: 64)).foregroundStyle(theme.card)
@@ -46,12 +51,14 @@ struct PostCard: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("tap to open, double-tap to love")
             }
+            // everything under the photo lines up with the photo's edges (inside the trim)
+            VStack(alignment: .leading, spacing: 6) {
             if showAuthor {
                 HStack(spacing: 8) {
                     Button { viewing = post.author } label: {
                         HStack(spacing: 8) {
-                            Avatar(person: post.author, size: 24)
-                            Text(post.author.username).font(PhFont.bold(17)).lineLimit(1)
+                            Avatar(person: post.author, size: 20)
+                            Text(post.author.username).font(PhFont.bold(14)).lineLimit(1)
                         }
                     }
                     .buttonStyle(.plain)
@@ -60,11 +67,11 @@ struct PostCard: View {
                 }
             }
             if !post.caption.isEmpty {
-                Text(post.caption).font(PhFont.body(post.hasPhoto ? 17 : 21))
+                Text(post.caption).font(PhFont.body(post.hasPhoto ? 14 : 18))
             }
             if !meta.characters.isEmpty {
                 // each #tag is tappable → every post with that tag
-                Text(meta).font(PhFont.mono(12)).foregroundStyle(theme.softInk).tint(theme.softInk)
+                Text(meta).font(PhFont.mono(11)).foregroundStyle(theme.softInk).tint(theme.softInk)
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == "phodo-tag", let t = url.host() else { return .systemAction }
                         browsingTag = TagRequest(tag: t)
@@ -72,6 +79,8 @@ struct PostCard: View {
                     })
             }
             actions
+            }
+            .padding(.horizontal, post.hasPhoto ? MineTrim.inset(posterTrim) : 0)
         }
         .foregroundStyle(theme.ink)
         .padding(post.hasPhoto ? 0 : 14)
@@ -93,6 +102,7 @@ struct PostCard: View {
         }
         .fullScreenCover(isPresented: $expanded) {
             PhotoViewer(post: post).environment(\.theme, theme)
+                .presentationBackground(.clear)   // the feed shows through while you toss it away
         }
         .sheet(item: $viewing) { person in
             PersonProfileView(person: person).environment(\.theme, theme)
@@ -122,38 +132,45 @@ struct PostCard: View {
 
     /// ♡ · 🔖 · ⋯ row. On your own posts, ♥ shows how many people loved it (only you see this).
     private var actions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 6) {
             Button { like() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: liked ? "heart.fill" : "heart")
                     if isMine, let n = store.likeCounts[post.id], n > 0 {
-                        Text("\(n)").font(PhFont.mono(12))
+                        Text("\(n)").font(PhFont.mono(11))
                     }
                 }
-                .frame(minWidth: 36, minHeight: 32, alignment: .leading)
+                .frame(minWidth: 32, minHeight: 32, alignment: .leading)
             }
             .accessibilityLabel(liked ? "unlove" : "love")
 
             Button { commenting = true } label: {
-                Image(systemName: "bubble.left")
-                    .frame(width: 36, height: 32, alignment: .leading)
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left")
+                    if store.commentCount(post.id) > 0 {
+                        Text("\(store.commentCount(post.id))").font(PhFont.mono(11))
+                            .contentTransition(.numericText())
+                    }
+                }
+                .frame(minWidth: 32, minHeight: 32, alignment: .leading)
+                .animation(.snappy, value: store.commentCount(post.id))
             }
-            .accessibilityLabel("comments")
+            .accessibilityLabel(store.commentCount(post.id) == 1 ? "1 comment" : "\(store.commentCount(post.id)) comments")
 
             Button { saving = true } label: {
                 Image(systemName: store.isSaved(post.id) ? "bookmark.fill" : "bookmark")
-                    .frame(width: 36, height: 32, alignment: .leading)
+                    .frame(width: 32, height: 32, alignment: .leading)
             }
             .accessibilityLabel("save to a scrapbook")
 
             Spacer(minLength: 0)
 
             Menu { menu } label: {
-                Image(systemName: "ellipsis").frame(width: 36, height: 32, alignment: .trailing)
+                Image(systemName: "ellipsis").frame(width: 32, height: 32, alignment: .trailing)
             }
             .accessibilityLabel("more")
         }
-        .font(.system(size: 17, weight: .light))
+        .font(.system(size: 15, weight: .light))
         .buttonStyle(.plain)
     }
 
@@ -324,4 +341,25 @@ private struct HoldRecognizer: UIGestureRecognizerRepresentable {
 struct TagRequest: Identifiable {
     let tag: String
     var id: String { tag }
+}
+
+/// Wraps a post's photo in the poster's pixel trim (thin, so it fits in the grid).
+private struct MineTrim: ViewModifier {
+    @Environment(\.theme) private var theme
+    let trim: PixelTrim?
+
+    /// How far in the photo sits from the trim's outer edge.
+    static func inset(_ trim: PixelTrim?) -> CGFloat {
+        trim.map { CGFloat($0.tile.count) * 1.25 + 3 } ?? 0
+    }
+    func body(content: Content) -> some View {
+        if let trim {
+            // the trim goes around the outside; the name, caption and buttons are indented to match
+            content
+                .padding(MineTrim.inset(trim))
+                .overlay(TrimBorder(trim: trim, pixel: 1.25))
+        } else {
+            content
+        }
+    }
 }

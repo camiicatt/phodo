@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// After the first sign-in: claim a username (+13+ check) → your color → daily nudge.
+/// After the first sign-in: claim a username (+13+ check) → your color →
+/// make it yours (photo, trim, face; required) → daily nudge.
 struct OnboardingView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
@@ -11,13 +12,16 @@ struct OnboardingView: View {
     @State private var available: Bool?
     @State private var busy = false
     @State private var errorText: String?
+    @State private var trim = ""
+    @State private var face = ""
+    @State private var bio = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack {
                 Text("phodo").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
                 Spacer()
-                Text("\(step + 1)/3").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                Text("\(step + 1)/4").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
             }
             .padding(.top, 12)
 
@@ -26,6 +30,7 @@ struct OnboardingView: View {
                     switch step {
                     case 0: you
                     case 1: color
+                    case 2: yours
                     default: nudge
                     }
                 }
@@ -36,18 +41,19 @@ struct OnboardingView: View {
             if let errorText { Text(errorText).font(PhFont.mono(13)) }
 
             HStack(spacing: 14) {
-                if step > 0 {
+                if step == 1 || step == 3 {
                     Button("skip") { Task { await next() } }.font(PhFont.mono(15)).frame(minWidth: 60, minHeight: 44)
                 }
                 Button { Task { await next() } } label: {
-                    if busy { ProgressView().tint(theme.bg) } else { Text(step < 2 ? "next" : "let's go") }
+                    if busy { ProgressView().tint(theme.bg) } else { Text(step < 3 ? "next" : "let's go") }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(busy || (step == 0 && (!Username.isValid(Username.clean(username)) || available == false)))
+                .disabled(busy || !canGoOn)
             }
             .padding(.bottom, 12)
         }
         .foregroundStyle(theme.ink)
+        .readableWidth(560)
         .phodoPage()
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -60,7 +66,44 @@ struct OnboardingView: View {
         }
     }
 
+    /// What has to be filled in before "next" works on each step.
+    private var canGoOn: Bool {
+        switch step {
+        case 0:
+            return Username.isValid(Username.clean(username)) && available != false
+                && !displayName.trimmingCharacters(in: .whitespaces).isEmpty
+        case 2:
+            return store.me.avatarPath != nil && !trim.isEmpty && !face.isEmpty
+        default:
+            return true
+        }
+    }
+
     // MARK: steps
+
+    private var yours: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("make it\nyours").font(PhFont.title(48))
+            Text("a pic, a trim (it frames your posts) and a face for your name.")
+                .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+            AvatarPickerRow(title: store.me.avatarPath == nil ? "add a profile pic" : "change profile pic")
+            VStack(alignment: .leading, spacing: 8) {
+                FieldLabel("trim")
+                TrimPicker(selection: $trim, allowNone: false)
+                if let t = PixelTrim(rawValue: trim) { PixelTrimView(trim: t).padding(.top, 4) }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                FieldLabel("face")
+                FacePicker(selection: $face, allowNone: false)
+            }
+            VStack(spacing: 8) {
+                FieldLabel("bio (optional)")
+                TextField("", text: $bio, prompt: Text("a line about you").foregroundStyle(theme.softInk.opacity(0.7)))
+                    .font(PhFont.body(18))
+                InkLine()
+            }
+        }
+    }
 
     private var you: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -147,7 +190,11 @@ struct OnboardingView: View {
                 return
             }
         }
-        if step < 2 { withAnimation { step += 1 } } else { await store.finishOnboarding() }
+        if step == 2 {
+            store.me.nameTrim = trim; store.me.face = face; store.me.bio = bio
+            await store.saveProfile()
+        }
+        if step < 3 { withAnimation { step += 1 } } else { await store.finishOnboarding() }
     }
 }
 
@@ -173,8 +220,8 @@ struct ColorPresetPicker: View {
                     VStack(spacing: 6) {
                         HStack(spacing: 0) { t.bg; t.photoTint; t.ink }
                             .frame(height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.ink, lineWidth: selected ? 2.5 : 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(t.ink, lineWidth: selected ? 2.5 : 1))
                         Text(preset.name).font(PhFont.mono(13))
                     }
                 }
