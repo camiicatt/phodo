@@ -57,7 +57,12 @@ struct CommentsSheet: View {
     @State private var sending = false
     @State private var failed = false
     @State private var sent = 0
+    @State private var replyTaps = 0
     @State private var reported: Comment?
+    /// Answering this comment (the composer says so); nil = commenting on the post.
+    @State private var replyingTo: Comment?
+    /// The one you just sent, so the list scrolls to it (a reply lands mid-list, not at the end).
+    @State private var justSent: UUID?
     @FocusState private var typing: Bool
 
     private var left: Int { CommentRules.maxLength - text.count }
@@ -83,16 +88,27 @@ struct CommentsSheet: View {
                                 .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
                                 .padding(.top, 8)
                         }
-                        ForEach(comments) { c in row(c).id(c.id) }
+                        ForEach(store.commentThreads(on: post), id: \.comment.id) { thread in
+                            row(thread.comment).id(thread.comment.id)
+                            ForEach(thread.replies) { r in row(r, isReply: true).id(r.id) }
+                        }
                     }
                     .padding(.vertical, 4)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: comments.count) {
-                    if let last = comments.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    if let id = justSent ?? comments.last?.id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                }
+                .onChange(of: replyingTo) { _, parent in
+                    // keep the comment you're answering in view above the keyboard
+                    guard let parent else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { proxy.scrollTo(parent.id, anchor: .bottom) }
+                    }
                 }
                 .onChange(of: typing) { _, now in
-                    guard now, let last = comments.last else { return }
+                    guard now, replyingTo == nil, let last = comments.last else { return }
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -109,6 +125,8 @@ struct CommentsSheet: View {
         .task { await store.loadComments(on: post) }   // shows what's cached right away, then freshens
         .background(theme.bg.ignoresSafeArea())
         .sensoryFeedback(.success, trigger: sent)
+        .sensoryFeedback(.selection, trigger: replyTaps)
+        .animation(.easeOut(duration: 0.15), value: replyingTo?.id)
         .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
         .confirmationDialog("report this comment?", isPresented: Binding(
             get: { reported != nil }, set: { if !$0 { reported = nil } }),
@@ -119,22 +137,39 @@ struct CommentsSheet: View {
         }
     }
 
-    private func row(_ c: Comment) -> some View {
+    private func row(_ c: Comment, isReply: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(person: c.author, size: 30)
+            Avatar(person: c.author, size: isReply ? 24 : 30)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text("@\(c.author.username)").font(PhFont.bold(15))
+                    Text("@\(c.author.username)").font(PhFont.bold(isReply ? 14 : 15))
                     Text(Date().timeIntervalSince(c.createdAt) < 60 ? "now"
                          : c.createdAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))
                         .font(PhFont.mono(11)).foregroundStyle(theme.softInk)
                 }
-                Text(c.text).font(PhFont.body(18))
+                Text(c.text).font(PhFont.body(isReply ? 16 : 18))
+                Button { startReply(to: c) } label: {
+                    Text(replyingTo?.id == c.id ? "replying…" : "reply")
+                        .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
+                        .padding(.vertical, 4).padding(.trailing, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SquishStyle())
+                .accessibilityLabel("reply to @\(c.author.username)")
             }
             Spacer(minLength: 0)
         }
+        // replies sit under their comment, tucked in behind a thin line
+        .padding(.leading, isReply ? 40 : 0)
+        .overlay(alignment: .leading) {
+            if isReply {
+                Rectangle().fill(theme.ink.opacity(0.25)).frame(width: Metrics.line)
+                    .padding(.leading, 14).padding(.vertical, -6)
+            }
+        }
         .contentShape(Rectangle())
         .contextMenu {
+            Button("reply", systemImage: "arrowshape.turn.up.left") { startReply(to: c) }
             if store.canDelete(c, on: post) {
                 Button("delete", systemImage: "trash", role: .destructive) {
                     Task { await store.deleteComment(c) }
@@ -147,8 +182,32 @@ struct CommentsSheet: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    private func startReply(to c: Comment) {
+        withAnimation(.easeOut(duration: 0.15)) { replyingTo = c }
+        replyTaps += 1
+        typing = true
+    }
+
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let parent = replyingTo {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12, weight: .light))
+                    Text("replying to @\(parent.author.username)").font(PhFont.mono(13)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) { replyingTo = nil }
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SquishStyle())
+                    .accessibilityLabel("cancel reply")
+                }
+                .foregroundStyle(theme.softInk)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(CommentRules.quickPicks, id: \.self) { pick in
@@ -166,7 +225,8 @@ struct CommentsSheet: View {
 
             HStack(spacing: 10) {
                 TextField("", text: $text,
-                          prompt: Text("say something nice").foregroundStyle(theme.softInk.opacity(0.7)))
+                          prompt: Text(replyingTo.map { "reply to @\($0.author.username)" } ?? "say something nice")
+                            .foregroundStyle(theme.softInk.opacity(0.7)))
                     .font(PhFont.body(18))
                     .textInputAutocapitalization(.never)
                     .focused($typing)
@@ -207,12 +267,14 @@ struct CommentsSheet: View {
     private func send() {
         guard !sending else { return }
         sending = true
-        let draft = text
+        let draft = text, parent = replyingTo
         Task {
             defer { sending = false }
             do {
-                _ = try await store.addComment(draft, on: post)
+                let new = try await store.addComment(draft, on: post, replyingTo: parent)
+                justSent = new.id
                 text = ""
+                replyingTo = nil
                 sent += 1
             } catch let p as CommentRules.Problem {
                 problem = p

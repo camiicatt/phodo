@@ -121,6 +121,8 @@ struct OnboardingView: View {
                 InkLine()
             }
             .task(id: username) { await checkAvailability() }
+            // signed in with Apple: start with the name Apple shared
+            .onAppear { if displayName.isEmpty { displayName = store.me.displayName } }
 
             VStack(spacing: 8) {
                 FieldLabel("name")

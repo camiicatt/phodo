@@ -22,7 +22,7 @@ This is the map of the app: what each piece does, how a post moves from your cam
 | Accounts: email code sign-in, claim @username, 13+ gate, sign out, delete account | ✅ (demo mode until keys are added) |
 | `SupabaseAccountService` + `SupabasePostService` (real upload, feed, signed links) | ✅ written, needs your project keys to run |
 | Supabase schema + privacy rules (`0001`, `0002`) | 📝 written, not applied yet |
-| Sign in with Apple | ⏳ after email sign-in works |
+| Sign in with Apple (plus revoking it on account delete, `apple-revoke` function) | ✅ needs the Apple provider on in Supabase and the `APPLE_SIGNIN_*` secrets |
 | Boards in Supabase (create, rename, delete, save/unsave) | ✅ |
 | Multiple posts a day + filling in missed days (no future) | ✅ migration `0003` |
 | Friends: search by @username, requests, accept/decline, remove, invite link | ✅ |
@@ -318,12 +318,16 @@ erDiagram
 | Thing | You | Friends | Everyone else |
 |---|---|---|---|
 | Your "friends" post + photo | ✅ | ✅ (unless blocked) | ❌ |
-| Your "just me" post + photo | ✅ | ❌ | ❌ |
+| Your "just me" post + photo (kept only on your phone, see below) | ✅ | ❌ | ❌ |
 | Reactions on your post | ✅ | only their own | ❌ |
 | Comments on your post | ✅ | ✅ | ❌ |
 | Your boards | ✅ | ❌ | ❌ |
 | Your username / name / bio | ✅ | ✅ | ✅ (so friends can find you) |
 | A post the admin hid (`hidden_by_admin`) | ✅ | ❌ | ❌ |
+
+**"just me" posts never leave the phone.** They're saved by `LocalJournal` (Application Support, one folder per account) instead of Supabase, so the admin dashboard and the database never see them. Changing one to friends / everyone uploads it then, keeping the same post id, and deletes the phone copy. They're included in iCloud/computer backups but are lost if the app is deleted. They can't go in a scrapbook until shared, since scrapbooks live in the database. Turning an uploaded post to "just me" moves it onto the phone and deletes it from Supabase (its comments, likes and scrapbook saves go with it). "just me" posts uploaded before this are moved the same way on the next refresh: downloaded and saved first, deleted from Supabase only after that worked.
+
+**Weekly recap.** On the first open of a new week, `WeekRecap` flips through last week's photos. `RecentPhotos` keeps your last 7 days of photos (one per day) in Application Support so it opens instantly. Launch with `-showRecap` to see it anytime.
 
 The admin dashboard reads through the `admin` edge function with the service key. It never shows "just me" posts unless they were reported. See [ADMIN.md](ADMIN.md).
 

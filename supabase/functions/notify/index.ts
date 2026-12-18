@@ -5,6 +5,7 @@
 //   { "type": "request", "to": "<uuid>" }        → "@you wants to be friends"
 //   { "type": "accept",  "to": "<uuid>" }        → "@you accepted your request"
 //   { "type": "comment", "comment_id": "<uuid>" } → the post's owner: "@you: so cute"
+//        (a reply also pings whoever wrote the comment it answers: "@you replied"
 //   { "type": "broadcast", "title": "...", "body": "...", "dry": true|false }
 //        → everyone with notifications on. Only phodo's owner (OWNER_ID) can send it.
 //          dry: true just counts who would get it.
@@ -161,20 +162,40 @@ Deno.serve(async (req) => {
     return json({ people: people.length, sent });
   }
 
-  // someone commented → the post's owner
+  // someone commented → the post's owner; a reply → also whoever wrote the comment it answers
   if (body.type === "comment" && body.comment_id) {
-    const { data: c } = await admin.from("comments").select("id, user_id, body, post_id, posts(user_id)")
+    const { data: c } = await admin.from("comments").select("id, user_id, body, post_id, reply_to, posts(user_id)")
       .eq("id", body.comment_id).single();
     // deno-lint-ignore no-explicit-any
     const owner = (c?.posts as any)?.user_id as string | undefined;
-    if (!c || c.user_id !== user.id || !owner || owner === user.id) return json({ sent: 0 });
-    const { data: blocked } = await admin.rpc("is_blocked", { a: owner, b: user.id });
-    if (blocked) return json({ sent: 0 });
-    const sent = await pushTo([owner], {
-      title: `${name} commented`,
-      body: c.body,
-      data: { kind: "comment", post_id: c.post_id },
-    });
+    if (!c || c.user_id !== user.id || !owner) return json({ sent: 0 });
+
+    let sent = 0;
+    // whoever wrote the comment being answered (not you, and not the owner: they get the one below)
+    if (c.reply_to) {
+      const { data: parent } = await admin.from("comments").select("user_id").eq("id", c.reply_to).single();
+      const to = parent?.user_id as string | undefined;
+      if (to && to !== user.id && to !== owner) {
+        const { data: blocked } = await admin.rpc("is_blocked", { a: to, b: user.id });
+        if (!blocked) {
+          sent += await pushTo([to], {
+            title: `${name} replied`,
+            body: c.body,
+            data: { kind: "comment", post_id: c.post_id },
+          });
+        }
+      }
+    }
+    if (owner !== user.id) {
+      const { data: blocked } = await admin.rpc("is_blocked", { a: owner, b: user.id });
+      if (!blocked) {
+        sent += await pushTo([owner], {
+          title: c.reply_to ? `${name} replied` : `${name} commented`,
+          body: c.body,
+          data: { kind: "comment", post_id: c.post_id },
+        });
+      }
+    }
     return json({ sent });
   }
 

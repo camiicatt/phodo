@@ -16,9 +16,9 @@ struct PostCard: View {
     var large = false
 
     @State private var saving = false
-    @State private var reporting = false
-    @State private var confirmBlock = false
-    @State private var confirmDelete = false
+    @State private var options = false
+    @State private var optionsHeight: CGFloat = 300
+    @State private var afterOptions: PostOptionsSheet.After?
     @State private var viewing: Person?
     @State private var heartPop = false
     @State private var expanded = false   // full-screen photo
@@ -117,17 +117,20 @@ struct PostCard: View {
             SearchSheet(startTag: req.tag).environment(\.theme, theme.shaded)
                 .presentationBackground(theme.shade)
         }
-        .confirmationDialog("report this post?", isPresented: $reporting, titleVisibility: .visible) {
-            ForEach(["spam", "mean or bullying", "nudity or sexual", "violence or danger", "something else"], id: \.self) { reason in
-                Button(reason) { Task { await store.report(post, reason: reason) } }
+        .sheet(isPresented: $options, onDismiss: {
+            // save / see @them open their own sheet once this one is gone
+            switch afterOptions {
+            case .save: saving = true
+            case .profile: viewing = post.author
+            case nil: break
             }
-        } message: { Text("we'll review it. they won't know who reported.") }
-        .confirmationDialog("block @\(post.author.username)?", isPresented: $confirmBlock, titleVisibility: .visible) {
-            Button("block", role: .destructive) { Task { await store.block(post.author) } }
-        } message: { Text("you won't see each other's posts, and you'll stop being friends.") }
-        .confirmationDialog("delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("delete", role: .destructive) { Task { await store.deletePost(post) } }
-        } message: { Text("the photo is deleted for good.") }
+            afterOptions = nil
+        }) {
+            PostOptionsSheet(post: post, height: $optionsHeight) { afterOptions = $0 }
+                .environment(\.theme, theme)
+                .presentationDetents([.height(optionsHeight)])
+                .presentationBackground(theme.bg)
+        }
     }
 
     /// ♡ · 🔖 · ⋯ row. On your own posts, ♥ shows how many people loved it (only you see this).
@@ -165,8 +168,9 @@ struct PostCard: View {
 
             Spacer(minLength: 0)
 
-            Menu { menu } label: {
+            Button { options = true } label: {
                 Image(systemName: "ellipsis").frame(width: 32, height: 32, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("more")
         }
@@ -203,37 +207,6 @@ struct PostCard: View {
         Task {
             try? await Task.sleep(for: .milliseconds(650))
             withAnimation(.easeOut(duration: 0.25)) { heartPop = false }
-        }
-    }
-
-    @ViewBuilder
-    private var menu: some View {
-        Button { saving = true } label: { Label("save to a scrapbook", systemImage: "bookmark") }
-        Button { like() } label: {
-            Label(liked ? "unlove" : "love", systemImage: liked ? "heart.slash" : "heart")
-        }
-        if isMine {
-            Menu {
-                ForEach([PostVisibility.friends, .everyone, .justMe], id: \.self) { v in
-                    Button { Task { await store.setVisibility(post, to: v) } } label: {
-                        if current == v { Label(v.label, systemImage: "checkmark") } else { Text(v.label) }
-                    }
-                }
-            } label: {
-                Label("who sees it: \(current.label)", systemImage: "eye")
-            }
-            Button(role: .destructive) { confirmDelete = true } label: { Label("delete post", systemImage: "trash") }
-        } else {
-            Button { viewing = post.author } label: { Label("see @\(post.author.username)", systemImage: "person") }
-            if store.status(of: post.author.id) == nil {
-                Button { Task { await store.addFriend(post.author) } } label: {
-                    Label("add @\(post.author.username)", systemImage: "person.badge.plus")
-                }
-            }
-            Button { reporting = true } label: { Label("report", systemImage: "flag") }
-            Button(role: .destructive) { confirmBlock = true } label: {
-                Label("block @\(post.author.username)", systemImage: "hand.raised")
-            }
         }
     }
 }

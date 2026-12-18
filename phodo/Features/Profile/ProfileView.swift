@@ -86,13 +86,15 @@ struct ProfileView: View {
 struct DaySheet: View {
     @Environment(AppStore.self) private var store
     let day: LocalDay
+    /// Someone else's posts (their journal). nil = mine.
+    var posts: [Post]? = nil
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 ScreenHeader(title: day.short, trailing: day.header)
-                ForEach(store.myPosts.filter { $0.day == day }) { post in
-                    PostCard(post: post, large: true)
+                ForEach((posts ?? store.myPosts).filter { $0.day == day }) { post in
+                    PostCard(post: post, showAuthor: posts != nil, large: true)
                 }
             }
             .padding(.top, 24).padding(.bottom, 24)
@@ -221,6 +223,7 @@ struct SettingsSheet: View {
     @State private var editing = false
 
     @AppStorage(PhotoSaver.settingKey) private var saveShots = true
+    @AppStorage("feedStyle") private var feedStyle = "grid"   // explore + friends: grid or one at a time
 
     var body: some View {
         ScrollView {
@@ -261,6 +264,11 @@ struct SettingsSheet: View {
                 Text("when someone adds me").font(PhFont.body(18))
             }
             Text("friends' posts ping you. tap the bell on someone to mute them").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
+            FieldLabel("feed")
+            Toggle(isOn: Binding(get: { feedStyle == "list" }, set: { feedStyle = $0 ? "list" : "grid" })) {
+                Text("one big pic at a time").font(PhFont.body(18))
+            }
+            Text("off: two columns, like a pinboard").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
             FieldLabel("camera")
             Toggle(isOn: $saveShots) {
                 Text("save pics I take to my phone").font(PhFont.body(18))
@@ -287,8 +295,19 @@ struct SettingsSheet: View {
         .confirmationDialog("delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("delete everything", role: .destructive) {
                 Task {
-                    do { try await store.deleteAccount(); dismiss() }
-                    catch { deleteError = error.localizedDescription.lowercased() }
+                    do {
+                        // signed in with Apple: Apple asks you once more, so phodo can cancel that login too
+                        var appleCode: String?
+                        if await store.usesApple() {
+                            appleCode = try await AppleSignIn.authorize().authorizationCode
+                        }
+                        try await store.deleteAccount(appleCode: appleCode)
+                        dismiss()
+                    } catch where error.isAppleCancel {
+                        // closed Apple's sheet: nothing deleted, nothing to say
+                    } catch {
+                        deleteError = error.localizedDescription.lowercased()
+                    }
                 }
             }
         } message: {

@@ -35,6 +35,9 @@ protocol SocialService {
     func comments(on postID: UUID) async throws -> [Comment]
     /// How many comments each post has (only posts you can see count).
     func commentCounts(on postIDs: [UUID]) async throws -> [UUID: Int]
+    /// Comments other people left on these posts after `since` (which post, and when).
+    /// Counted in the number on the app icon.
+    func newComments(on postIDs: [UUID], since: Date) async throws -> [(postID: UUID, at: Date)]
     func addComment(_ comment: Comment) async throws
     /// Mine, or anyone's on my post.
     func deleteComment(_ id: UUID) async throws
@@ -232,16 +235,27 @@ final class SupabaseSocialService: SocialService {
     func comments(on postID: UUID) async throws -> [Comment] {
         struct Row: Decodable {
             let id: UUID; let post_id: UUID; let body: String; let created_at: Date
+            var reply_to: UUID? = nil
             let author: ProfileLite
         }
-        let rows: [Row] = try await client.from("comments")
-            .select("id, post_id, body, created_at, author:profiles(\(Self.lite))")
-            .eq("post_id", value: postID.lower)
-            .order("created_at").limit(200)
-            .execute().value
+        func fetch(_ columns: String) async throws -> [Row] {
+            try await client.from("comments")
+                .select("\(columns), author:profiles(\(Self.lite))")
+                .eq("post_id", value: postID.lower)
+                .order("created_at").limit(200)
+                .execute().value
+        }
+        let rows: [Row]
+        do {
+            rows = try await fetch("id, post_id, body, created_at, reply_to")
+        } catch {
+            // the database doesn't have replies yet (migration 0013 not applied): plain comments still work
+            rows = try await fetch("id, post_id, body, created_at")
+        }
         let authors = try await people(rows.map(\.author))
         return zip(rows, authors).map { row, person in
-            Comment(id: row.id, postID: row.post_id, author: person, text: row.body, createdAt: row.created_at)
+            Comment(id: row.id, postID: row.post_id, author: person, text: row.body, createdAt: row.created_at,
+                    replyTo: row.reply_to)
         }
     }
 
@@ -259,11 +273,30 @@ final class SupabaseSocialService: SocialService {
         return counts
     }
 
+    func newComments(on postIDs: [UUID], since: Date) async throws -> [(postID: UUID, at: Date)] {
+        guard !postIDs.isEmpty else { return [] }
+        struct Row: Decodable { let post_id: UUID; let created_at: Date }
+        let me = try me.lower
+        let after = ISO8601DateFormatter().string(from: since)
+        var out: [(postID: UUID, at: Date)] = []
+        for start in stride(from: 0, to: postIDs.count, by: 100) {
+            let chunk = postIDs[start..<min(start + 100, postIDs.count)]
+            let rows: [Row] = try await client.from("comments").select("post_id, created_at")
+                .in("post_id", values: chunk.map(\.lower))
+                .neq("user_id", value: me)
+                .gt("created_at", value: after)
+                .limit(500).execute().value
+            out += rows.map { ($0.post_id, $0.created_at) }
+        }
+        return out
+    }
+
     func addComment(_ comment: Comment) async throws {
-        struct New: Encodable { let id: UUID; let post_id: UUID; let body: String }
+        struct New: Encodable { let id: UUID; let post_id: UUID; let body: String; let reply_to: UUID? }
         do {
             try await client.from("comments")
-                .insert(New(id: comment.id, post_id: comment.postID, body: comment.text)).execute()
+                .insert(New(id: comment.id, post_id: comment.postID, body: comment.text, reply_to: comment.replyTo))
+                .execute()
         } catch let error as PostgrestError where error.message.contains("not_nice") {
             throw CommentRules.Problem.notNice     // the database's filter caught it
         } catch let error as PostgrestError where error.message.contains("slow_down") {
@@ -427,6 +460,12 @@ final class MockSocialService: SocialService {
     }
     func commentCounts(on postIDs: [UUID]) async throws -> [UUID: Int] {
         Dictionary(uniqueKeysWithValues: postIDs.map { ($0, commentsByPost[$0]?.count ?? 2) })
+    }
+    /// Demo: a couple of fresh comments on my two newest posts.
+    private let demoCommentTime = Date()
+    func newComments(on postIDs: [UUID], since: Date) async throws -> [(postID: UUID, at: Date)] {
+        guard demoCommentTime > since else { return [] }
+        return postIDs.prefix(2).flatMap { id in [(id, demoCommentTime), (id, demoCommentTime)] }
     }
     func addComment(_ comment: Comment) async throws {
         if CommentRules.isFlagged(comment.text) { throw CommentRules.Problem.notNice }

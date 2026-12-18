@@ -5,5 +5,10 @@
 	<!-- push notifications. Xcode swaps this to "production" when exporting for TestFlight / App Store. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Sign in with Apple -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 </dict>
 </plist>

@@ -114,7 +114,7 @@ final class SupabasePostService: PostService {
 
     func createPost(_ draft: PostDraft, by me: Person) async throws -> Post {
         try draft.validate()
-        let id = UUID()
+        let id = draft.id ?? UUID()
         var uploaded: [String] = []
         var thumbPath: String?, fullPath: String?
 

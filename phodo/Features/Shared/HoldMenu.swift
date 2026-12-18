@@ -206,6 +206,7 @@ private struct HoldMenuHost: ViewModifier {
                 let on = menu.hot?.rawValue == i
                 Bubble(icon: items[i].icon, label: items[i].label, on: on, delay: Double(i) * 0.035)
                     .position(x: spot.x - offset.x, y: spot.y - offset.y)
+                    .zIndex(on ? 1 : 0)   // the picked bubble and its label sit above the others
             }
         }
     }

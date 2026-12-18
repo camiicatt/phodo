@@ -49,6 +49,8 @@ actor ImageCache {
 
         let file = folder.appendingPathComponent(Self.fileName(key))
         let task = Task<UIImage?, Never>.detached(priority: .userInitiated) {
+            // a photo already on the phone (journal posts): read it, don't copy it
+            if url.isFileURL { return (try? Data(contentsOf: url)).flatMap(Self.decode) }
             if let data = try? Data(contentsOf: file), let img = Self.decode(data) { return img }
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode ?? 200 < 400,
