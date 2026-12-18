@@ -33,12 +33,14 @@ struct PersonProfileView: View {
     let person: Person
     @State private var full: Person?
     @State private var managingFriend = false
+    @State private var friendTaps = 0        // a little tap you feel when you add someone
     @State private var friendSheetHeight: CGFloat = 190
     @State private var posts: [Post] = []
     @State private var boards: [Board] = []
     @State private var boardPosts: [UUID: Post] = [:]
     @State private var stats = ProfileStats()
-    @State private var mode = 0              // 0 pics, 1 boards
+    @State private var mode = 0              // 0 pics, 1 journal, 2 scrapbooks
+    @State private var openDay: OpenDay?
     @State private var selectedBoard: UUID?
     @State private var loading = true
 
@@ -64,16 +66,20 @@ struct PersonProfileView: View {
                     Text("pings off for @\(shown.username). tap the bell to turn them back on")
                         .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
                 }
-                NotebookTabs(tabs: [("photo.on.rectangle", "pics"), ("book.closed", "scrapbooks")], selection: $mode)
+                NotebookTabs(tabs: [("photo.on.rectangle", "pics"), ("calendar", "journal"), ("book.closed", "scrapbooks")],
+                             selection: $mode)
 
                 if loading {
                     ProgressView().frame(maxWidth: .infinity)
-                } else if mode == 0 {
+                } else if mode != 2 {
                     if posts.isEmpty {
                         Text(store.status(of: person.id) == .friends
                              ? "nothing posted yet"
                              : "add @\(shown.username) to see their friends-only posts")
                             .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                    } else if mode == 1 {
+                        // only the days with posts you're allowed to see light up
+                        JournalCalendar(posts: posts) { openDay = OpenDay(day: $0) }
                     } else {
                         Masonry(items: posts, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.35 }) { post in
                             PostCard(post: post, showDate: true)
@@ -95,7 +101,12 @@ struct PersonProfileView: View {
             .presentationDetents([.height(friendSheetHeight)])
             .presentationBackground(theme.bg)
         }
+        .sheet(item: $openDay) { open in
+            DaySheet(day: open.day, posts: posts).environment(\.theme, theme).presentationDetents([.large])
+        }
         .holdMenuHost()
+        // here, not on the button: the button turns into "request sent" right away
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: friendTaps)
         .task { await load() }
     }
 
@@ -105,7 +116,10 @@ struct PersonProfileView: View {
         // every state is a fixed-size circle icon, so a long name can't squeeze it
         // into an empty box (text pills got crushed to nothing next to long names)
         case nil:
-            Button { Task { await store.addFriend(shown) } } label: { friendCircle("person.badge.plus", filled: true) }
+            Button {
+                friendTaps += 1
+                Task { await store.addFriend(shown) }
+            } label: { friendCircle("person.badge.plus", filled: true) }
                 .buttonStyle(SquishStyle())
                 .accessibilityLabel("add friend")
         case .outgoing:

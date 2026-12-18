@@ -663,3 +663,102 @@ final class AIImageCheckTests: XCTestCase {
         XCTAssertEqual(AIImageCheck.check(data), .clean)
     }
 }
+
+/// "just me" posts stay on the phone; sharing one uploads it with the same id.
+@MainActor
+final class LocalJournalTests: XCTestCase {
+    private func photo() throws -> ProcessedPhoto {
+        let size = CGSize(width: 800, height: 600)
+        let image = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { ctx in UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size)) }
+        return try XCTUnwrap(PhotoProcessor.process(image.cgImage!))
+    }
+
+    func testSaveReadShareDelete() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = LocalJournal(root: root)
+        let me = SampleData.me
+
+        var draft = PostDraft(caption: "quiet day", tags: ["home"], visibility: .justMe)
+        draft.photo = try photo()
+        let saved = try journal.save(draft, by: me)
+        XCTAssertTrue(saved.isLocal)
+
+        // comes back after a relaunch, with its photo on disk
+        let loaded = try XCTUnwrap(LocalJournal(root: root).posts(for: me).first)
+        XCTAssertEqual(loaded.id, saved.id)
+        XCTAssertEqual(loaded.caption, "quiet day")
+        XCTAssertEqual(loaded.visibility, .justMe)
+        XCTAssertTrue(loaded.isLocal)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(loaded.fullURL).path))
+
+        // sharing makes an upload draft with the same id and photo
+        let up = try XCTUnwrap(journal.draft(for: loaded, visibility: .friends, me: me))
+        XCTAssertEqual(up.id, saved.id)
+        XCTAssertEqual(up.visibility, .friends)
+        XCTAssertNotNil(up.photo)
+        let uploaded = try await MockPostService(me: me, seed: false).createPost(up, by: me)
+        XCTAssertEqual(uploaded.id, saved.id)
+
+        journal.delete(saved.id, for: me.id)
+        XCTAssertTrue(journal.posts(for: me).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(loaded.fullURL).path))
+    }
+
+    func testJournalIsPerAccount() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = LocalJournal(root: root)
+        _ = try journal.save(PostDraft(caption: "mine", tags: [], visibility: .justMe), by: SampleData.me)
+        let someoneElse = Person(id: UUID(), username: "other", displayName: "")
+        XCTAssertTrue(journal.posts(for: someoneElse).isEmpty)
+    }
+}
+
+final class CollageLayoutTests: XCTestCase {
+    func testEveryPhotoGetsASpotInsideTheBox() {
+        let size = CGSize(width: 380, height: 640)
+        for n in 1...7 {
+            let layout = CollageLayout(size: size, cardWidth: 280, heights: (0..<n).map { 300 + CGFloat($0 % 3) * 60 })
+            XCTAssertEqual(layout.places.count, n, "\(n) photos")
+            XCTAssertGreaterThan(layout.scale, 0.2)
+            for p in layout.places.values {
+                XCTAssertLessThanOrEqual(abs(p.x), size.width / 2)
+                XCTAssertLessThanOrEqual(abs(p.y), size.height / 2)
+            }
+        }
+    }
+
+    func testTallPhotosShareARow() {
+        // tall, short, tall, short → the two tall ones end up side by side
+        let layout = CollageLayout(size: CGSize(width: 380, height: 640), cardWidth: 280, heights: [460, 260, 460, 260])
+        XCTAssertEqual(layout.places[0]?.row, layout.places[2]?.row)
+        XCTAssertEqual(layout.places[1]?.row, layout.places[3]?.row)
+    }
+}
+
+final class CommentReplyTests: XCTestCase {
+    func testRepliesSitUnderTheirComment() {
+        let post = UUID(), a = SampleData.friends[0], b = SampleData.friends[1]
+        let first = Comment(id: UUID(), postID: post, author: a, text: "so cute")
+        let second = Comment(id: UUID(), postID: post, author: b, text: "the vibes")
+        let reply = Comment(id: UUID(), postID: post, author: b, text: "right??", replyTo: first.id)
+        let orphan = Comment(id: UUID(), postID: post, author: a, text: "lol", replyTo: UUID())   // its comment is gone
+
+        let threads = AppStore.threads([first, second, reply, orphan])
+        XCTAssertEqual(threads.map(\.comment.id), [first.id, second.id, orphan.id])
+        XCTAssertEqual(threads[0].replies.map(\.id), [reply.id])
+        XCTAssertTrue(threads[1].replies.isEmpty)
+    }
+}
+
+final class AppleSignInTests: XCTestCase {
+    func testNonceIsHashedTheWayAppleChecksIt() {
+        // the well-known SHA-256 of "abc"
+        XCTAssertEqual(AppleSignIn.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        let a = AppleSignIn.makeNonce(), b = AppleSignIn.makeNonce()
+        XCTAssertEqual(a.count, 32)
+        XCTAssertNotEqual(a, b)
+    }
+}

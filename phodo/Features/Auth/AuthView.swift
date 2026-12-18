@@ -1,7 +1,8 @@
+import AuthenticationServices
 import SwiftUI
 
-/// Sign in / sign up with an email code. Same screen for both: new emails
-/// get an account automatically. (Sign in with Apple goes here later.)
+/// Sign in / sign up with Apple or an email code. Same screen for both: new
+/// people get an account automatically and go on to claim a username.
 struct AuthView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
@@ -13,6 +14,8 @@ struct AuthView: View {
     @State private var errorText: String?
     @State private var password = ""
     @State private var agreed = false
+    /// The nonce for the Apple request in flight (see `AppleSignIn`).
+    @State private var appleNonce = ""
     @FocusState private var focused: Bool
 
     /// Apple's reviewer can't receive our emails, so this one address uses a password.
@@ -29,6 +32,13 @@ struct AuthView: View {
             InkLine().padding(.vertical, 8)
 
             if !codeSent {
+                terms
+                appleButton
+                HStack(spacing: 12) {
+                    InkLine()
+                    Text("or").font(PhFont.mono(13)).foregroundStyle(theme.softInk)
+                    InkLine()
+                }
                 field("email", text: $email, prompt: "you@example.com")
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
@@ -39,7 +49,6 @@ struct AuthView: View {
                         InkLine()
                     }
                 }
-                terms
                 Button { Task { isReviewAccount ? await reviewSignIn() : await send() } } label: {
                     if busy { ProgressView().tint(theme.bg) } else { Text(isReviewAccount ? "let me in" : "send me a code") }
                 }
@@ -88,6 +97,38 @@ struct AuthView: View {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("done") { focused = false }.font(PhFont.bold(17))
+            }
+        }
+    }
+
+    /// Apple's own button (its look is an App Store rule), shaped like phodo's other buttons.
+    private var appleButton: some View {
+        SignInWithAppleButton(.continue) { request in
+            appleNonce = AppleSignIn.makeNonce()
+            AppleSignIn.prepare(request, nonce: appleNonce)
+        } onCompletion: { outcome in
+            Task { await finishApple(outcome) }
+        }
+        .signInWithAppleButtonStyle(theme.isDark ? .white : .black)
+        .frame(height: 52)
+        .clipShape(Pill())
+        .disabled(busy || !agreed)
+        .opacity(agreed ? 1 : 0.35)
+        .accessibilityHint(agreed ? "" : "agree to the terms first")
+    }
+
+    private func finishApple(_ outcome: Result<ASAuthorization, Error>) async {
+        switch outcome {
+        case .failure(let error):
+            if !error.isAppleCancel { errorText = "apple sign-in didn't work. try again or use email" }
+        case .success(let authorization):
+            busy = true; defer { busy = false }
+            do {
+                try await store.signInWithApple(AppleSignIn.result(from: authorization, nonce: appleNonce))
+                errorText = nil
+            } catch {
+                errorText = "apple sign-in didn't work. try again or use email"
+                print("[phodo] apple sign-in failed: \(error)")
             }
         }
     }

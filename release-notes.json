@@ -1,0 +1,10 @@
+{
+  "_about": "TestFlight 'What to Test' notes, newest first. Paste the one for the build you upload into App Store Connect → TestFlight → the build → Test Details. Max 4000 characters each.",
+  "releases": [
+    {
+      "version": "1.0.0",
+      "build": "12",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- friends' journals: open a friend's profile and tap the calendar tab to see the days they posted. tap a day to see it\n- one big pic at a time: turn it on in settings → feed if you'd rather scroll one post at a time instead of two columns\n- the ••• menu on posts is now a phodo-style sheet. try save, love, who sees it, delete, report and block (delete, block and report ask \"sure?\" first)\n- the phodo icon on your home screen shows a number for new friend posts, new comments on your posts and friend requests. it updates when you open the app\n\nfixed:\n- the add-friend button on profiles with long names was an empty box. it's a circle now\n- holding a post: the label on the bubble you slide onto no longer hides behind the other bubbles\n\nplease try:\n- a friend's journal tab, and opening a few of their days\n- the one-big-pic setting, on and off\n- opening ••• on your own posts and on someone else's\n- getting a comment from a friend, then checking the number on the app icon"
+    }
+  ]
+}

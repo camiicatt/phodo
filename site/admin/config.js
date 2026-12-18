@@ -4,6 +4,6 @@
 // in; all data comes from the `admin` edge function, which checks you're an admin.
 // Never put the service_role key here.
 window.PHODO_ADMIN = {
-  supabaseUrl: "https://YOUR-PROJECT.supabase.co",
-  anonKey: "YOUR-ANON-OR-PUBLISHABLE-KEY",
+  supabaseUrl: "https://dcfzedomaxpacydhnwip.supabase.co",
+  anonKey: "sb_publishable_N2jk3OawgNmzIsYnLfAhtA_WoaNSVxi",
 };

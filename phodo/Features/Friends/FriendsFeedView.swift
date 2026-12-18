@@ -5,6 +5,8 @@ struct FriendsFeedView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
     @State private var mode = 1   // 0 friends, 1 everyone (always opens on everyone)
+    /// "grid" = two-column masonry, "list" = one big post at a time. Set in settings.
+    @AppStorage("feedStyle") private var feedStyle = "grid"
     @State private var showFriends = false
     @State private var showSearch = false
     @Environment(\.scenePhase) private var scenePhase
@@ -12,8 +14,7 @@ struct FriendsFeedView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                ScreenHeader(title: mode == 0 ? "friends" : "everyone",
-                             trailing: mode == 0 && store.newFeedCount > 0 ? "\(store.newFeedCount) new" : "") {
+                ScreenHeader(title: mode == 0 ? "friends" : "everyone") {
                     IconButton(symbol: "person.badge.plus", badge: store.incoming.count) { showFriends = true }
                         .accessibilityLabel(store.incoming.isEmpty ? "add friends" : "add friends, \(store.incoming.count) requests")
                 }
@@ -56,9 +57,7 @@ struct FriendsFeedView: View {
         } else if store.feed.isEmpty {
             emptyState(title: "no one's posted yet", note: "you go first ✌︎", button: nil) {}
         } else {
-            Masonry(items: store.feed, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.45 }) { post in
-                PostCard(post: post, showAuthor: true)
-            }
+            posts(store.feed)
             endNote("that's everyone ✌︎", "go touch grass")
         }
     }
@@ -69,10 +68,22 @@ struct FriendsFeedView: View {
             emptyState(title: "nothing to explore yet",
                        note: "posts people share with \"everyone\" show up here", button: nil) {}
         } else {
-            Masonry(items: store.explore, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.45 }) { post in
+            posts(store.explore)
+            endNote("that's all for now", "hold a post to save it or add someone")
+        }
+    }
+
+    /// Grid (masonry, two columns) or list (one big post at a time), per the toggle.
+    @ViewBuilder
+    private func posts(_ items: [Post]) -> some View {
+        if feedStyle == "list" {
+            LazyVStack(spacing: 28) {
+                ForEach(items) { post in PostCard(post: post, showAuthor: true, large: true) }
+            }
+        } else {
+            Masonry(items: items, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.45 }) { post in
                 PostCard(post: post, showAuthor: true)
             }
-            endNote("that's all for now", "hold a post to save it or add someone")
         }
     }
 

@@ -131,6 +131,8 @@ struct Post: Identifiable {
     var paths: [String] = []
     /// false for words-only posts.
     var hasPhoto: Bool = true
+    /// A "just me" post that lives only on this phone (see `LocalJournal`).
+    var isLocal: Bool = false
 }
 
 struct Board: Identifiable {
@@ -150,6 +152,8 @@ struct ProfileStats: Equatable {
 
 /// What the "today" screen hands to the backend.
 struct PostDraft {
+    /// Set when uploading a journal post, so it keeps the id it had on the phone.
+    var id: UUID? = nil
     /// Which day it's for: today, or a day you missed.
     var day: LocalDay = .today
     var caption: String
@@ -167,6 +171,8 @@ struct Comment: Identifiable, Hashable {
     let author: Person
     var text: String
     var createdAt: Date = Date()
+    /// The comment this answers (always a top-level one), or nil for a comment on the post.
+    var replyTo: UUID? = nil
 }
 
 /// Someone you might know: a friend of your friends.

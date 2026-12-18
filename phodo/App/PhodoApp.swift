@@ -55,6 +55,7 @@ struct ThemedRoot: View {
             }
         }
         .environment(\.theme, theme)
+        .environment(\.introPlaying, intro)
         // The user's theme decides light/dark, so the keyboard, pickers and status bar match it.
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .animation(.easeInOut, value: store.themeID)
@@ -76,6 +77,9 @@ struct RootTabView: View {
     @State private var direction: CGFloat = 1
     @State private var keyboardUp = false
     @State private var finishingProfile = false
+    /// Closed the weekly recap (so it stops showing until next week).
+    @State private var recapClosed = false
+    private var showRecap: Bool { !recapClosed && store.recapDue }
     /// "later" on the finish-your-profile prompt hides it until this time.
     @AppStorage("finishProfileSnooze") private var finishSnooze: Double = 0
 
@@ -117,8 +121,19 @@ struct RootTabView: View {
         // people missing a photo / trim / face get asked to finish their profile
         .task(id: store.me.id) {
             try? await Task.sleep(for: .seconds(1.2))
-            if store.isLive && store.me.profileIncomplete && Date().timeIntervalSince1970 > finishSnooze {
+            if store.isLive && store.me.profileIncomplete && !showRecap && Date().timeIntervalSince1970 > finishSnooze {
                 finishingProfile = true
+            }
+        }
+        // a new week: open straight into last week's pics, drawn right over the tabs
+        // from the first frame, so the today screen never shows first
+        .overlay {
+            if showRecap {
+                WeekRecap(posts: store.recapPosts) {
+                    store.markRecapSeen()
+                    withAnimation(.easeOut(duration: 0.3)) { recapClosed = true }
+                }
+                .transition(.opacity)
             }
         }
         .sheet(isPresented: $finishingProfile) {

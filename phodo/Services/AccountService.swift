@@ -42,6 +42,12 @@ protocol AccountService {
     func verify(email: String, code: String) async throws -> UUID
     /// Password sign-in. Only used for Apple's App Review account (they can't read our emails).
     func signIn(email: String, password: String) async throws -> UUID
+    /// Sign in with Apple: Supabase checks Apple's token (and the nonce) and signs you in.
+    func signInWithApple(idToken: String, nonce: String) async throws -> UUID
+    /// Did this account sign in with Apple? (Then deleting it must also cancel the Apple login.)
+    func usesApple() async -> Bool
+    /// Cancel the Apple login with Apple (App Store rule for deleting an account).
+    func revokeApple(authorizationCode: String) async throws
     /// The sign-in link from the email opened phodo (phodo://login-callback?...).
     func handle(link: URL) async throws -> UUID
     /// nil = signed in but hasn't claimed a username yet.
@@ -101,6 +107,23 @@ final class SupabaseAccountService: AccountService {
 
     func signIn(email: String, password: String) async throws -> UUID {
         try await client.auth.signIn(email: email, password: password).user.id
+    }
+
+    func signInWithApple(idToken: String, nonce: String) async throws -> UUID {
+        try await client.auth.signInWithIdToken(
+            credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+        ).user.id
+    }
+
+    func usesApple() async -> Bool {
+        guard let user = try? await client.auth.session.user else { return false }
+        return user.identities?.contains { $0.provider == "apple" } ?? false
+    }
+
+    func revokeApple(authorizationCode: String) async throws {
+        // the edge function swaps the code for a token and tells Apple to forget phodo
+        // (it needs phodo's Sign in with Apple key, which can't live in the app)
+        try await client.functions.invoke("apple-revoke", options: FunctionInvokeOptions(body: ["code": authorizationCode]))
     }
 
     func profile(_ id: UUID) async throws -> Person? {
@@ -190,6 +213,9 @@ final class MockAccountService: AccountService {
     }
     func handle(link: URL) async throws -> UUID { UUID() }
     func signIn(email: String, password: String) async throws -> UUID { UUID() }
+    func signInWithApple(idToken: String, nonce: String) async throws -> UUID { UUID() }
+    func usesApple() async -> Bool { false }
+    func revokeApple(authorizationCode: String) async throws {}
     func profile(_ id: UUID) async throws -> Person? { profiles[id] }
     func isAvailable(username: String) async throws -> Bool { !taken.contains(username) }
     func createProfile(_ p: Person) async throws {

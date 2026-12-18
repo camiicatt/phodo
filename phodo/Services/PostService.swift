@@ -80,7 +80,7 @@ final class MockPostService: PostService {
     func createPost(_ draft: PostDraft, by me: Person) async throws -> Post {
         try draft.validate()
         try await Task.sleep(for: .milliseconds(500))   // pretend upload
-        var post = Post(id: UUID(), author: me, day: draft.day,
+        var post = Post(id: draft.id ?? UUID(), author: me, day: draft.day,
                         caption: draft.caption, tags: draft.tags, visibility: draft.visibility,
                         image: draft.photo?.preview, aspect: draft.photo?.aspect ?? 0.6,
                         tint: draft.photo.map { Color(uiColor: $0.tint) })

@@ -67,4 +67,37 @@ enum SampleData {
             return p
         }
     }
+
+    /// Seven made-up pics for last week, only for trying the recap (-showRecap)
+    /// on an account with nothing from last week. Drawn here, never uploaded.
+    static func recapDemo(_ me: Person) -> [Post] {
+        let start = Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
+        let shots: [(String, UIColor, UIColor, CGFloat)] = [
+            ("sunday pancakes", .systemOrange, .systemYellow, 1.0),
+            ("rainy walk", .systemTeal, .systemIndigo, 1.25),
+            ("library window seat", .systemBrown, .systemOrange, 0.8),
+            ("sunset from the bus", .systemPink, .systemPurple, 1.1),
+            ("new plant!!", .systemGreen, .systemMint, 1.3),
+            ("movie night", .systemIndigo, .systemPurple, 0.75),
+            ("park with the girls", .systemCyan, .systemGreen, 1.0),
+        ]
+        return shots.enumerated().map { i, shot in
+            let (caption, top, bottom, aspect) = shot
+            let size = CGSize(width: 600, height: 600 * aspect)
+            let image = UIGraphicsImageRenderer(size: size).image { ctx in
+                let colors = [top.withAlphaComponent(0.85).cgColor, bottom.withAlphaComponent(0.7).cgColor] as CFArray
+                let gradient = CGGradient(colorsSpace: nil, colors: colors, locations: [0, 1])!
+                ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+                UIColor.white.withAlphaComponent(0.55).setFill()
+                ctx.cgContext.fillEllipse(in: CGRect(x: size.width * 0.58, y: size.height * 0.14, width: 120, height: 120))
+                UIColor.black.withAlphaComponent(0.18).setFill()
+                ctx.cgContext.fill(CGRect(x: 0, y: size.height * 0.72, width: size.width, height: size.height * 0.28))
+            }
+            let day = LocalDay(Calendar.current.date(byAdding: .day, value: i - 7, to: start)!)
+            var p = Post(id: UUID(), author: me, day: day, caption: caption, tags: [], visibility: .justMe,
+                         image: image, aspect: aspect, tint: Color(uiColor: top))
+            p.createdAt = day.date.addingTimeInterval(15 * 3600)
+            return p
+        }
+    }
 }

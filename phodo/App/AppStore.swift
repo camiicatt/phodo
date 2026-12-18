@@ -30,6 +30,14 @@ final class AppStore {
     var muted: Set<UUID> = []                    // friends whose "posted" pushes I turned off (rest are on)
     /// When I last looked at the friends feed; only posts after this count as "new".
     var feedSeenAt: Date = (UserDefaults.standard.object(forKey: "feedSeenAt") as? Date) ?? .distantPast
+    /// New comments from other people on my posts, per post (counted on the app icon only).
+    private(set) var newCommentsByPost: [UUID: Int] = [:]
+    var newCommentCount: Int { newCommentsByPost.values.reduce(0, +) }
+    /// When I last opened each of my posts' comments.
+    private var commentsSeen: [String: Date] = [:]
+    /// Comments before this never count as new (set the first time this version runs,
+    /// so old comments don't all light up at once).
+    private var commentsFloor: Date = .distantPast
     var loadError: String?
     private var started = false
     private var loadTask: Task<Void, Never>?   // the refresh that's running, if any
@@ -43,6 +51,8 @@ final class AppStore {
     private let service: PostService
     private let social: SocialService
     private let defaults: UserDefaults
+    /// "just me" posts: kept on this phone, never uploaded unless shared later.
+    private let journal = LocalJournal()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -60,6 +70,13 @@ final class AppStore {
         }
         themeID = defaults.string(forKey: "themeID") ?? ThemePreset.lavender.id
         reminderTime = defaults.object(forKey: "reminderTime") as? Date
+        commentsSeen = defaults.dictionary(forKey: "commentsSeen") as? [String: Date] ?? [:]
+        if let floor = defaults.object(forKey: "commentsFloor") as? Date {
+            commentsFloor = floor
+        } else {
+            commentsFloor = Date()
+            defaults.set(commentsFloor, forKey: "commentsFloor")
+        }
     }
 
     var theme: ThemePreset { ThemePreset.find(themeID) }
@@ -108,6 +125,13 @@ final class AppStore {
         await enter(uid)
     }
 
+    /// Sign in with Apple. New people go on to claim a username, with the name
+    /// Apple shared (first time only) already filled in.
+    func signInWithApple(_ apple: AppleSignIn.Result) async throws {
+        let uid = try await account.signInWithApple(idToken: apple.idToken, nonce: apple.nonce)
+        await enter(uid, suggestedName: apple.name)
+    }
+
     /// The one account that signs in with a password: Apple's App Review.
     static let reviewEmail = "review@phodo.app"
 
@@ -126,7 +150,7 @@ final class AppStore {
         }
     }
 
-    private func enter(_ uid: UUID) async {
+    private func enter(_ uid: UUID, suggestedName: String? = nil) async {
         do {
             if let profile = try await account.profile(uid) {
                 me = profile
@@ -134,7 +158,7 @@ final class AppStore {
                 phase = .ready
                 await load()
             } else {
-                me = Person(id: uid, username: "", displayName: "")
+                me = Person(id: uid, username: "", displayName: suggestedName?.lowercased() ?? "")
                 phase = .needsProfile
             }
         } catch {
@@ -186,16 +210,29 @@ final class AppStore {
         reset()
     }
 
-    func deleteAccount() async throws {
+    /// Did this account sign in with Apple? (Deleting it asks Apple once more.)
+    func usesApple() async -> Bool { await account.usesApple() }
+
+    /// Deletes everything. For an Apple account, pass the fresh code from asking Apple
+    /// again: the Apple login is cancelled first (an App Store rule), then the account goes.
+    func deleteAccount(appleCode: String? = nil) async throws {
+        let id = me.id
+        if let appleCode {
+            // never let this block deleting: the account goes either way
+            do { try await account.revokeApple(authorizationCode: appleCode) }
+            catch { print("[phodo] cancelling the apple login failed: \(error)") }
+        }
         try await account.deleteAccount()
+        journal.wipe(id)
         reset()
     }
 
     private func reset() {
         myPosts = []; feed = []; explore = []; connections = []; boards = []; boardPosts = [:]
-        liked = []; likeCounts = [:]; commentCounts = [:]; commentsByPost = [:]; myStats = ProfileStats(); muted = []
+        liked = []; likeCounts = [:]; commentCounts = [:]; commentsByPost = [:]; myStats = ProfileStats(); muted = []; newCommentsByPost = [:]; updateAppBadge()
         me = SampleData.me
         phase = .signedOut
+        Task { await RecentPhotos.shared.clear() }
     }
 
     // MARK: loading
@@ -246,7 +283,8 @@ final class AppStore {
         keep("friends", await friendsPart) { connections = $0 }
         let authors = friends.map(\.id) + [me.id]
         async let feedPart = Self.result { try await service.feed(from: authors, since: Self.feedWindow) }
-        keep("your posts", await minePart) { myPosts = $0 }
+        keep("your posts", await minePart) { myPosts = Self.sortedMine($0 + journal.posts(for: me)) }
+        if isLive { Task { await moveJustMeToPhone() } }
         keep("boards", await boardsPart) { boards = $0 }
         keep("stats", await statsPart) { myStats = $0 }
         keep("bells", await mutesPart) { muted = $0 }
@@ -256,11 +294,15 @@ final class AppStore {
         // 3. these need to know which posts are loaded
         async let saved: Void = self.loadBoardPosts()
         async let likesPart = Self.result { try await self.refreshLikes() }
+        async let commentsPart = Self.result { try await self.refreshNewComments() }
         await saved
         keep("likes", await likesPart) { _ in }
+        keep("comments", await commentsPart) { _ in }
 
+        updateAppBadge()
         loadError = problems.isEmpty ? nil : "couldn't load \(problems.joined(separator: ", ")). pull down to retry"
         prefetchPhotos()
+        keepRecentPhotos()
         print("[phodo] loaded: \(myPosts.count) posts, \(connections.count) connections, \(boards.count) boards, feed \(feed.count), explore \(explore.count)")
         // friends' posts ping by default, so ask once you have someone to hear from
         // (the keyless demo copy never asks: nothing to notify, and it'd cover the screen).
@@ -288,6 +330,53 @@ final class AppStore {
         let urls = posts.compactMap(\.thumbURL) + (posts.map(\.author) + connections.map(\.person)).compactMap(\.avatarURL)
         Task { await ImageCache.shared.prefetch(urls) }
     }
+
+    /// Keep my last 7 days of photos on the phone (for the weekly recap).
+    private func keepRecentPhotos() {
+        let posts = myPosts
+        Task { await RecentPhotos.shared.sync(posts) }
+    }
+
+    // MARK: weekly recap
+
+    /// Last week's photos, one per day, oldest first (what the recap flips through).
+    var lastWeekPosts: [Post] {
+        let cal = Calendar.current
+        guard let thisWeek = cal.dateInterval(of: .weekOfYear, for: Date()),
+              let lastStart = cal.date(byAdding: .day, value: -7, to: thisWeek.start) else { return [] }
+        let from = LocalDay(lastStart), to = LocalDay(thisWeek.start)
+        // before your posts have loaded (just opened the app), use the copies saved on the phone
+        let mine = myPosts.isEmpty ? RecentPhotos.saved(for: me) : myPosts
+        return RecentPhotos.pick(mine.filter { $0.day >= from && $0.day < to }).reversed()
+    }
+
+    /// The first day of this week, as stored once the recap has been seen.
+    private var thisWeekKey: String {
+        LocalDay(Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()).key
+    }
+
+    /// A new week started and last week had photos that haven't been recapped yet.
+    /// Launched with -showRecap: always show it, with stand-in pics if last week had none.
+    static var demoRecap: Bool { ProcessInfo.processInfo.arguments.contains("-showRecap") }
+
+    /// What the recap shows: last week's pics, or (demo) your latest ones, or made-up ones.
+    var recapPosts: [Post] {
+        if ProcessInfo.processInfo.arguments.contains("-recapSample") { return sampleRecap }
+        let real = lastWeekPosts
+        guard Self.demoRecap, real.isEmpty else { return real }
+        let recent = Array(RecentPhotos.pick(myPosts).reversed())
+        return recent.isEmpty ? SampleData.recapDemo(me) : recent
+    }
+
+    /// -recapSample: always the 7 made-up pics (to see a full week's layout). Made once.
+    @ObservationIgnored private lazy var sampleRecap: [Post] = SampleData.recapDemo(me)
+
+    var recapDue: Bool {
+        if Self.demoRecap { return true }
+        return defaults.string(forKey: "recapSeenWeek") != thisWeekKey && !lastWeekPosts.isEmpty
+    }
+
+    func markRecapSeen() { defaults.set(thisWeekKey, forKey: "recapSeenWeek") }
 
     /// The friends feed covers the last day.
     private static var feedWindow: Date { Date().addingTimeInterval(-24 * 3600) }
@@ -322,17 +411,27 @@ final class AppStore {
 
     // MARK: posts
 
+    private static func sortedMine(_ posts: [Post]) -> [Post] {
+        posts.sorted { ($0.day, $0.createdAt) > ($1.day, $1.createdAt) }
+    }
+
     func publish(_ draft: PostDraft) async throws {
-        let post = try await service.createPost(draft, by: me)
-        if post.visibility != .justMe { Task { await social.notify("post", id: post.id) } }
-        myPosts.append(post)
-        myPosts.sort { ($0.day, $0.createdAt) > ($1.day, $1.createdAt) }
+        let post: Post
+        if draft.visibility == .justMe {
+            post = try journal.save(draft, by: me)            // stays on the phone
+        } else {
+            post = try await service.createPost(draft, by: me)
+            Task { await social.notify("post", id: post.id) }
+        }
+        myPosts = Self.sortedMine(myPosts + [post])
         placeMine(post)
+        keepRecentPhotos()
     }
 
     func deletePost(_ post: Post) async {
-        try? await service.deletePost(post.id)
+        if post.isLocal { journal.delete(post.id, for: me.id) } else { try? await service.deletePost(post.id) }
         myPosts.removeAll { $0.id == post.id }
+        keepRecentPhotos()
         feed.removeAll { $0.id == post.id }
         explore.removeAll { $0.id == post.id }
         for i in boards.indices { boards[i].postIDs.removeAll { $0 == post.id } }
@@ -340,7 +439,10 @@ final class AppStore {
 
     /// Move one of my posts between friends / everyone / just me.
     func setVisibility(_ post: Post, to visibility: PostVisibility) async {
+        let post = self.post(post.id) ?? post      // the sheet may hold an older copy (say, before it was shared)
         guard post.visibility != visibility else { return }
+        if post.isLocal { return await share(post, as: visibility) }
+        if visibility == .justMe { return await makePrivate(post) }
         func apply(_ v: PostVisibility) {
             if let i = myPosts.firstIndex(where: { $0.id == post.id }) {
                 myPosts[i].visibility = v
@@ -351,6 +453,83 @@ final class AppStore {
         apply(visibility)                         // feels instant
         do { try await service.setVisibility(post.id, to: visibility) }
         catch { apply(before); report("changing who sees it", error) }
+    }
+
+    /// Turned to "just me": bring it onto the phone and take it off Supabase.
+    private func makePrivate(_ post: Post) async {
+        do {
+            let local = try await moveToPhone(post)
+            if let i = myPosts.firstIndex(where: { $0.id == post.id }) { myPosts[i] = local }
+            placeMine(local)
+            for i in boards.indices { boards[i].postIDs.removeAll { $0 == post.id } }
+        } catch {
+            report("making it just you", error)
+        }
+    }
+
+    private var movingHome = false
+
+    /// "just me" posts uploaded before they lived on the phone: move each one over, once.
+    private func moveJustMeToPhone() async {
+        guard !movingHome else { return }
+        movingHome = true
+        defer { movingHome = false }
+        for post in myPosts where post.visibility == .justMe && !post.isLocal {
+            guard let local = try? await moveToPhone(post) else { continue }   // try again next refresh
+            if let i = myPosts.firstIndex(where: { $0.id == post.id }) { myPosts[i] = local }
+            for i in boards.indices { boards[i].postIDs.removeAll { $0 == post.id } }
+        }
+    }
+
+    /// Download the photo, save it in the journal (same id and time), and only then
+    /// delete it from Supabase. If the delete fails, the phone copy is dropped again,
+    /// so a post is never in both places.
+    private func moveToPhone(_ post: Post) async throws -> Post {
+        var draft = PostDraft(id: post.id, day: post.day, caption: post.caption, tags: post.tags, visibility: .justMe)
+        if post.hasPhoto { draft.photo = try await Self.download(post) }
+        var local = try journal.save(draft, by: me, createdAt: post.createdAt)
+        do {
+            try await service.deletePost(post.id)
+        } catch {
+            journal.delete(post.id, for: me.id)
+            throw error
+        }
+        local.image = nil      // read from the file like the rest of the journal
+        return local
+    }
+
+    private struct MissingPhoto: LocalizedError { var errorDescription: String? { "couldn't download the photo" } }
+
+    private static func download(_ post: Post) async throws -> ProcessedPhoto {
+        func fetch(_ url: URL?) async -> Data? {
+            guard let url, let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, UIImage(data: data) != nil else { return nil }
+            return data
+        }
+        let full = await fetch(post.fullURL) ?? post.image?.jpegData(compressionQuality: 0.85)
+        guard let full, let preview = UIImage(data: full) else { throw MissingPhoto() }
+        let thumb = await fetch(post.thumbURL) ?? full
+        return ProcessedPhoto(fullJPEG: full, thumbJPEG: thumb,
+                              width: Int(preview.size.width * preview.scale), height: Int(preview.size.height * preview.scale),
+                              tint: UIColor(post.tint ?? .gray), preview: preview)
+    }
+
+    /// A journal post going to friends / everyone: upload it now (same id), then
+    /// drop the phone-only copy.
+    private func share(_ post: Post, as visibility: PostVisibility) async {
+        guard let draft = journal.draft(for: post, visibility: visibility, me: me) else {
+            loadError = "couldn't find that pic on this phone"
+            return
+        }
+        do {
+            let uploaded = try await service.createPost(draft, by: me)   // posted now, so friends see it in today's feed
+            journal.delete(post.id, for: me.id)
+            if let i = myPosts.firstIndex(where: { $0.id == post.id }) { myPosts[i] = uploaded }
+            placeMine(uploaded)
+            Task { await social.notify("post", id: uploaded.id) }
+        } catch {
+            report("sharing it", error)
+        }
     }
 
     func post(_ id: UUID) -> Post? {
@@ -409,22 +588,66 @@ final class AppStore {
         guard let fresh = try? await social.comments(on: post.id) else { return cachedComments(on: post) }
         commentsByPost[post.id] = fresh
         commentCounts[post.id] = fresh.count
+        if post.author.id == me.id { markCommentsSeen(post.id) }
         return fresh
+    }
+
+    /// Finds comments other people left on my posts since I last opened each thread.
+    func refreshNewComments() async throws {
+        let rows = try await social.newComments(on: myPosts.map(\.id), since: commentsFloor)
+        var counts: [UUID: Int] = [:]
+        for row in rows where row.at > (commentsSeen[row.postID.uuidString] ?? .distantPast) {
+            counts[row.postID, default: 0] += 1
+        }
+        newCommentsByPost = counts
+    }
+
+    /// Opened the comments on one of my posts: they stop counting on the app icon.
+    func markCommentsSeen(_ postID: UUID) {
+        commentsSeen[postID.uuidString] = Date()
+        // only keep posts I still have, so this never grows forever
+        let mine = Set(myPosts.map(\.id.uuidString))
+        commentsSeen = commentsSeen.filter { mine.contains($0.key) || $0.key == postID.uuidString }
+        defaults.set(commentsSeen, forKey: "commentsSeen")
+        if newCommentsByPost.removeValue(forKey: postID) != nil { updateAppBadge() }
+    }
+
+    /// The red number on the app icon: new friend posts + new comments + friend requests.
+    func updateAppBadge() {
+        let total = newFeedCount + newCommentCount + incoming.count
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(total) }
     }
 
     func commentCount(_ id: UUID) -> Int { commentCounts[id] ?? 0 }
 
-    /// Checks the text, posts it, and pings the post's owner.
+    /// Checks the text, posts it, and pings the post's owner (and, for a reply, whoever
+    /// wrote the comment it answers). Pass `replyingTo` to answer a comment; a reply to a
+    /// reply joins the same thread.
     /// Throws `CommentRules.Problem` when it's empty, too long, or not kind.
-    func addComment(_ text: String, on post: Post) async throws -> Comment {
+    func addComment(_ text: String, on post: Post, replyingTo parent: Comment? = nil) async throws -> Comment {
         if let problem = CommentRules.problem(with: text) { throw problem }
         let comment = Comment(id: UUID(), postID: post.id, author: me,
-                              text: text.trimmingCharacters(in: .whitespacesAndNewlines))
+                              text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                              replyTo: parent.map { $0.replyTo ?? $0.id })
         try await social.addComment(comment)
         commentsByPost[post.id, default: []].append(comment)
         commentCounts[post.id, default: 0] += 1
-        if post.author.id != me.id { Task { await social.notify("comment", id: comment.id) } }
+        let answersSomeoneElse = parent.map { $0.author.id != me.id } ?? false
+        if post.author.id != me.id || answersSomeoneElse { Task { await social.notify("comment", id: comment.id) } }
         return comment
+    }
+
+    /// A post's comments as threads: each top-level comment with its replies under it, oldest first.
+    /// (A reply whose comment is gone shows on its own.)
+    func commentThreads(on post: Post) -> [(comment: Comment, replies: [Comment])] {
+        Self.threads(cachedComments(on: post))
+    }
+
+    nonisolated static func threads(_ all: [Comment]) -> [(comment: Comment, replies: [Comment])] {
+        let tops = Set(all.filter { $0.replyTo == nil }.map(\.id))
+        let replies = Dictionary(grouping: all.filter { $0.replyTo.map(tops.contains) ?? false }, by: { $0.replyTo! })
+        return all.filter { $0.replyTo == nil || !tops.contains($0.replyTo!) }
+            .map { ($0, replies[$0.id] ?? []) }
     }
 
     /// You can delete your own comments, and any comment on your own post.
@@ -434,8 +657,10 @@ final class AppStore {
 
     func deleteComment(_ comment: Comment) async {
         if commentsByPost[comment.postID]?.contains(where: { $0.id == comment.id }) == true {
-            commentsByPost[comment.postID]?.removeAll { $0.id == comment.id }
-            commentCounts[comment.postID] = max(0, commentCount(comment.postID) - 1)
+            // its replies go with it (the database does the same)
+            let gone = commentsByPost[comment.postID]?.filter { $0.id == comment.id || $0.replyTo == comment.id }.count ?? 1
+            commentsByPost[comment.postID]?.removeAll { $0.id == comment.id || $0.replyTo == comment.id }
+            commentCounts[comment.postID] = max(0, commentCount(comment.postID) - gone)
         }
         do { try await social.deleteComment(comment.id) } catch { report("deleting the comment", error) }
     }
@@ -558,6 +783,10 @@ final class AppStore {
             boards[i].postIDs.remove(at: j)
             do { try await social.unsave(postID, from: boardID) } catch { report("removing from the scrapbook", error) }
         } else {
+            if post(postID)?.isLocal == true {
+                loadError = "just-me pics stay on your phone, so they can't go in a scrapbook. share it first"
+                return
+            }
             boards[i].postIDs.insert(postID, at: 0)
             defaults.set(boardID.uuidString, forKey: "lastBoardID")   // hold-to-save goes here next time
             do { try await social.save(postID, to: boardID) } catch { report("saving to the scrapbook", error) }
@@ -633,7 +862,7 @@ final class AppStore {
         do { try await social.setMuted(id, muted: !on) } catch { report("changing the bell", error) }
     }
 
-    /// Friend posts I haven't seen yet (shown as "3 new" on the friends feed).
+    /// Friend posts I haven't seen yet (counted on the app icon only).
     var newFeedCount: Int {
         feed.filter { $0.createdAt > feedSeenAt && $0.author.id != me.id }.count
     }
@@ -643,6 +872,7 @@ final class AppStore {
         guard let newest = feed.map(\.createdAt).max(), newest > feedSeenAt else { return }
         feedSeenAt = newest
         UserDefaults.standard.set(newest, forKey: "feedSeenAt")
+        updateAppBadge()
     }
 
     func setNotifyRequests(_ on: Bool) async {
