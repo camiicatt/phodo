@@ -147,7 +147,7 @@ struct TodayView: View {
                     .font(PhFont.mono(15))
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .background(Pill().fill(theme.chip))
-                    .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
                     .contentShape(Pill())
                 }
                 .buttonStyle(SquishStyle())
@@ -454,8 +454,7 @@ private struct DayPickerSheet: View {
                 .tint(theme.ink)
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card))
-                .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                    .stroke(theme.ink, lineWidth: Metrics.line))
+                .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
             Spacer(minLength: 0)
         }
         .foregroundStyle(theme.ink)
@@ -558,13 +557,13 @@ private struct WeekStrip: View {
                     Circle().fill(theme.chip)
                     Image(systemName: "text.alignleft").font(.system(size: 13, weight: .light))
                 } else {
-                    Circle().stroke(theme.ink.opacity(0.45), style: StrokeStyle(lineWidth: Metrics.line, dash: [3, 3]))
+                    Circle().strokeBorder(theme.ink.opacity(0.45), style: StrokeStyle(lineWidth: Metrics.line, dash: [3, 3]))
                 }
             }
             .frame(width: 38, height: 38)
-            .overlay(Circle().stroke(theme.ink, lineWidth: post != nil ? Metrics.line : 0))
+            .overlay(Circle().strokeBorder(theme.ink, lineWidth: post != nil ? Metrics.line : 0))
             .padding(3)
-            .overlay(Circle().stroke(theme.ink, lineWidth: isSelected ? 1.5 : 0))
+            .overlay(Circle().strokeBorder(theme.ink, lineWidth: isSelected ? 1.5 : 0))
             Text(d == .today ? "today" : d.date.formatted(.dateTime.weekday(.narrow)).lowercased())
                 .font(PhFont.mono(11))
                 .foregroundStyle(isSelected ? theme.ink : theme.softInk)

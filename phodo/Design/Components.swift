@@ -71,7 +71,7 @@ struct IconButton: View {
                 .foregroundStyle(theme.ink)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(theme.card))
-                .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
                         Text(badge > 9 ? "9+" : "\(badge)")
@@ -130,7 +130,7 @@ struct OutlineButtonStyle: ButtonStyle {
             .foregroundStyle(theme.ink)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Pill().fill(configuration.isPressed ? theme.chip : theme.card))
-            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }
@@ -159,7 +159,7 @@ struct TagChip: View {
             .padding(.horizontal, 16).padding(.vertical, 9)
             .background(Pill().fill(selected ? theme.ink : (dashed ? Color.clear : theme.chip)))
             .overlay(
-                Pill().stroke(theme.ink, style: StrokeStyle(lineWidth: Metrics.line, dash: dashed ? [4, 3] : []))
+                Pill().strokeBorder(theme.ink, style: StrokeStyle(lineWidth: Metrics.line, dash: dashed ? [4, 3] : []))
             )
             .contentShape(Pill())
     }
@@ -197,7 +197,7 @@ struct PillToggle: View {
         }
         .padding(4)
         .background(Pill().fill(theme.chip))
-        .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+        .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
         .fixedSize(horizontal: !fill, vertical: true)
         .sensoryFeedback(.selection, trigger: taps)
     }
@@ -233,8 +233,7 @@ struct PhotoTile: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                .stroke(theme.ink, lineWidth: outlined ? Metrics.line : 0))
+            .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: outlined ? Metrics.line : 0))
     }
 }
 
@@ -254,7 +253,7 @@ struct BellButton: View {
                 .foregroundStyle(theme.ink)
                 .frame(width: size, height: size)
                 .background(Circle().fill(on ? theme.chip : .clear))
-                .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: taps)
@@ -280,7 +279,7 @@ struct Avatar: View {
                 }
             }
             .clipShape(Circle())
-            .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             .accessibilityHidden(true)
     }
 
@@ -528,8 +527,7 @@ struct PhodoToggleStyle: ToggleStyle {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
                         .fill(on ? theme.ink : theme.card)
-                        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                            .stroke(theme.ink, lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: 1.5))
                         .overlay {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 15, weight: .bold))
@@ -547,8 +545,7 @@ struct PhodoToggleStyle: ToggleStyle {
                 }
                 .overlay {
                     if boxed {
-                        RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                            .stroke(theme.ink, lineWidth: Metrics.line)
+                        RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line)
                     }
                 }
                 .contentShape(Rectangle())
@@ -574,7 +571,7 @@ struct TimeChip: View {
             .foregroundStyle(theme.ink)
             .padding(.horizontal, 16).padding(.vertical, 9)
             .background(Pill().fill(theme.card))
-            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
             .overlay {
                 DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
                     .labelsHidden()

@@ -148,8 +148,11 @@ enum Metrics {
 }
 
 /// The app's button / chip shape: a rectangle with small corners (was a capsule).
-struct Pill: Shape {
+struct Pill: InsettableShape {
+    var inset: CGFloat = 0
     func path(in rect: CGRect) -> Path {
-        RoundedRectangle(cornerRadius: min(Metrics.pill, rect.height / 2), style: .continuous).path(in: rect)
+        let r = rect.insetBy(dx: inset, dy: inset)
+        return RoundedRectangle(cornerRadius: max(0, min(Metrics.pill, rect.height / 2) - inset), style: .continuous).path(in: r)
     }
+    func inset(by amount: CGFloat) -> Pill { Pill(inset: inset + amount) }
 }

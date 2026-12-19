@@ -25,7 +25,7 @@ struct ProfileView: View {
                         Image(systemName: "line.3.horizontal").font(.system(size: 16, weight: .light))
                             .frame(width: 34, height: 34)
                             .background(Circle().fill(theme.card))
-                            .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                            .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
                     }
                     .buttonStyle(SquishStyle())
                     .accessibilityLabel("settings")
@@ -74,7 +74,7 @@ struct ProfileView: View {
             Button { showSettings = true } label: {
                 Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .light))
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("settings")
@@ -146,8 +146,7 @@ struct JournalCalendar: View {
                             .foregroundStyle(post != nil ? theme.bg : theme.ink)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(RoundedRectangle(cornerRadius: 4).fill(post != nil ? theme.ink : theme.sunken))
-                            .overlay(RoundedRectangle(cornerRadius: 4)
-                                .stroke(day == .today ? theme.accent : .clear, lineWidth: 2))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(day == .today ? theme.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
                     .disabled(post == nil)
@@ -248,8 +247,7 @@ struct SettingsSheet: View {
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card))
-                .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                    .stroke(theme.ink, lineWidth: Metrics.line))
+                .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
                 .contentShape(Rectangle())
             }
             .buttonStyle(SquishStyle())

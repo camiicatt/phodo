@@ -141,7 +141,7 @@ struct LibraryPicker: View {
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.ink)
                             .frame(width: 30, height: 30)
                             .background(Pill().fill(theme.card))
-                            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+                            .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
                     }
                     .buttonStyle(SquishStyle())
                     .padding(.trailing, 30).padding(.bottom, 26)   // tucked inside the pic's corner

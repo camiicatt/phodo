@@ -87,7 +87,7 @@ struct ProfileSquare: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+        .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
         .accessibilityHidden(true)
     }
 
@@ -126,8 +126,7 @@ struct NotebookTabs: View {
                         .padding(.horizontal, 16).frame(height: on ? 42 : 36)
                         .background(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5)
                             .fill(on ? theme.card : theme.chip))
-                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5)
-                            .stroke(theme.ink, lineWidth: Metrics.line))
+                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5).strokeBorder(theme.ink, lineWidth: Metrics.line))
                         // the picked tab covers the line under it, so it looks attached
                         .overlay(alignment: .bottom) {
                             if on { Rectangle().fill(theme.card).frame(height: 3).padding(.horizontal, Metrics.line).offset(y: 2) }

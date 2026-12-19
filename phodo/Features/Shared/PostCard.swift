@@ -88,8 +88,7 @@ struct PostCard: View {
             // words-only posts get a soft card so they still read as a post
             if !post.hasPhoto {
                 RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card)
-                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                        .stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
             }
         }
         .scaleEffect(hold?.post?.id == post.id ? 1.03 : 1)

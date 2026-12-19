@@ -3,6 +3,16 @@
   "releases": [
     {
       "version": "1.0.0",
+      "build": "17",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- replies fold up under each comment. tap \"view 2 replies\" to open them, \"hide replies\" to tuck them away\n- when you send a reply, its thread opens so you can see it\n\nstill in this build:\n- tap someone's pic or @name in the comments to see their profile\n- outlines on boxes and buttons aren't cut off at the edges\n- your week on replay shows on mondays, covering monday to sunday\n\nplease try:\n- opening and hiding replies on a comment\n- replying to a comment and checking it shows up under it"
+    },
+    {
+      "version": "1.0.0",
+      "build": "16",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- tap someone's pic or @name in the comments to see their profile\n- outlines on boxes and buttons aren't cut off at the edges anymore (settings especially)\n\nstill in this build:\n- your week on replay shows on mondays, covering monday to sunday\n- settings are checkboxes, each in its own box\n- deleting an apple account: apple asks you to confirm first\n\nplease try:\n- opening comments and tapping someone's name or pic\n- scrolling through settings and checking nothing looks clipped on the sides"
+    },
+    {
+      "version": "1.0.0",
       "build": "15",
       "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- your week on replay now shows on mondays, covering monday to sunday of the week that just ended\n\nalso in this build (from 14):\n- settings are checkboxes, each in its own box. the daily nudge time matches your color\n- deleting an apple account: apple asks you to confirm first, and phodo tells you it's gone\n- fixed \"turning on notifications didn't work\" after switching accounts on the same phone\n\nplease try:\n- opening phodo on monday: the replay should show last week (mon–sun)\n- turning the daily nudge on and off, and changing its time\n- signing out and into a different account, then checking you still get notifications"
     },

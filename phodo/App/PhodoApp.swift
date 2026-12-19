@@ -201,7 +201,7 @@ struct TextTabBar: View {
                             .background {
                                 if on {
                                     Pill().fill(theme.card)   // lighter than the bar, so the picked tab pops
-                                        .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+                                        .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
                                         .matchedGeometryEffect(id: "pill", in: pill)
                                 }
                             }

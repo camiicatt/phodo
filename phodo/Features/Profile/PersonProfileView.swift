@@ -143,7 +143,7 @@ struct PersonProfileView: View {
             .foregroundStyle(filled ? theme.bg : theme.ink)
             .frame(width: 32, height: 32)
             .background(Circle().fill(filled ? theme.ink : theme.card))
-            .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             .fixedSize()
     }
 
@@ -257,7 +257,7 @@ private struct ProfilePill: View {
         .foregroundStyle(filled ? theme.bg : theme.ink)
         .padding(.horizontal, 14).frame(height: 32)
         .background(Pill().fill(filled ? theme.ink : theme.card))
-        .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+        .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
         .contentShape(Pill())
     }
 }

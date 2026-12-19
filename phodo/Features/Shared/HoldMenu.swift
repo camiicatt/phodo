@@ -199,7 +199,7 @@ private struct HoldMenuHost: ViewModifier {
                 mine ? ("eye", "who sees it") : ("person", "see @\(post.author.username)"),
             ]
             // where your finger went down
-            Circle().stroke(theme.card, lineWidth: 1.5)
+            Circle().strokeBorder(theme.card, lineWidth: 1.5)
                 .frame(width: 34, height: 34)
                 .position(x: menu.origin.x - offset.x, y: menu.origin.y - offset.y)
             ForEach(Array(menu.spots.enumerated()), id: \.offset) { i, spot in
@@ -238,7 +238,7 @@ private struct Bubble: View {
     var body: some View {
         ZStack {
             Circle().fill(on ? theme.ink : theme.card)
-            Circle().stroke(theme.ink, lineWidth: Metrics.line)
+            Circle().strokeBorder(theme.ink, lineWidth: Metrics.line)
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .light))
                 .foregroundStyle(on ? theme.card : theme.ink)

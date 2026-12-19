@@ -98,8 +98,7 @@ struct PhotoEditView: View {
                     .offset(x: -draft.pan.x * slack.width / 2, y: -draft.pan.y * slack.height / 2)
                     .frame(width: fw, height: fh)
                     .clipShape(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                        .stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
                     .overlay { if section == 2 { thirdsGrid.clipShape(RoundedRectangle(cornerRadius: Metrics.radius)) } }
                     .contentShape(Rectangle())
                     .gesture(pinch.simultaneously(with: drag(slack: slack)))
@@ -142,8 +141,7 @@ struct PhotoEditView: View {
                             }
                             .frame(width: 64, height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .stroke(theme.ink, lineWidth: draft.mood == m ? 2.5 : Metrics.line))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.ink, lineWidth: draft.mood == m ? 2.5 : Metrics.line))
                             Text(m == .none ? "original" : m.rawValue)
                                 .font(PhFont.mono(12))
                                 .foregroundStyle(draft.mood == m ? theme.ink : theme.softInk)

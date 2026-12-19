@@ -220,7 +220,7 @@ struct WeekRecap: View {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .medium))
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(theme.card))
-                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             }
             .buttonStyle(SquishStyle())
             .accessibilityLabel("close")
@@ -247,8 +247,7 @@ struct WeekRecap: View {
             photo(post)
                 .aspectRatio(1 / shownAspect(post), contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(theme.ink, lineWidth: Metrics.line))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(post.day.date.formatted(.dateTime.weekday(.abbreviated)).lowercased())
                     .font(PhFont.bold(17))
@@ -265,7 +264,7 @@ struct WeekRecap: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.bg)
                 .shadow(color: theme.ink.opacity(0.14), radius: 12, y: 6)
         )
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(theme.ink, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.ink, lineWidth: 1.5))
         .overlay(alignment: .top) { WashiTape().offset(y: -15).rotationEffect(.degrees(-4)) }
         .accessibilityElement(children: .combine)
     }
@@ -287,7 +286,7 @@ struct WeekRecap: View {
                     .foregroundStyle(theme.ink)
                     .frame(width: 52, height: 52)
                     .background(Circle().fill(theme.card))
-                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             }
             .buttonStyle(SquishStyle())
             .accessibilityLabel("replay")

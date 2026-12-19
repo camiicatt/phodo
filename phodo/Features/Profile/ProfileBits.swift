@@ -76,7 +76,7 @@ struct TrimPicker: View {
                             .frame(width: 86)
                             .padding(.horizontal, 10).padding(.vertical, 10)
                             .background(Pill().fill(selection == t.rawValue ? theme.card : theme.chip))
-                            .overlay(Pill().stroke(theme.ink, lineWidth: selection == t.rawValue ? 2 : Metrics.line))
+                            .overlay(Pill().strokeBorder(theme.ink, lineWidth: selection == t.rawValue ? 2 : Metrics.line))
                     }
                     .buttonStyle(SquishStyle())
                     .accessibilityLabel("\(t.label) trim")

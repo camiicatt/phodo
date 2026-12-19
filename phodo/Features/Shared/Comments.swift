@@ -18,7 +18,7 @@ struct CommentsPreview: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Pill().fill(theme.card))
-                    .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
                 }
                 HStack(spacing: 8) {
                     Image(systemName: "bubble.left").font(.system(size: 14, weight: .light))
@@ -31,7 +31,7 @@ struct CommentsPreview: View {
                 .foregroundStyle(theme.softInk)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(Pill().fill(theme.card.opacity(0.6)))
-                .overlay(Pill().stroke(theme.ink.opacity(0.5),
+                .overlay(Pill().strokeBorder(theme.ink.opacity(0.5),
                                           style: StrokeStyle(lineWidth: Metrics.line, dash: [4, 3])))
             }
             .foregroundStyle(theme.ink)
@@ -63,6 +63,10 @@ struct CommentsSheet: View {
     @State private var replyingTo: Comment?
     /// The one you just sent, so the list scrolls to it (a reply lands mid-list, not at the end).
     @State private var justSent: UUID?
+    /// Threads showing their replies. Replies start tucked away ("view 2 replies").
+    @State private var opened: Set<UUID> = []
+    /// Whose profile is open (tapped their pic or @name).
+    @State private var viewing: Person?
     @FocusState private var typing: Bool
 
     private var left: Int { CommentRules.maxLength - text.count }
@@ -90,7 +94,16 @@ struct CommentsSheet: View {
                         }
                         ForEach(store.commentThreads(on: post), id: \.comment.id) { thread in
                             row(thread.comment).id(thread.comment.id)
-                            ForEach(thread.replies) { r in row(r, isReply: true).id(r.id) }
+                            if !thread.replies.isEmpty {
+                                let open = opened.contains(thread.comment.id)
+                                if open {
+                                    ForEach(thread.replies) { r in
+                                        row(r, isReply: true).id(r.id)
+                                            .transition(.opacity.combined(with: .move(edge: .top)))
+                                    }
+                                }
+                                repliesToggle(thread.comment.id, count: thread.replies.count, open: open)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -126,6 +139,9 @@ struct CommentsSheet: View {
         .background(theme.bg.ignoresSafeArea())
         .sensoryFeedback(.success, trigger: sent)
         .sensoryFeedback(.selection, trigger: replyTaps)
+        .sheet(item: $viewing) { person in
+            PersonProfileView(person: person).environment(\.theme, theme)
+        }
         .animation(.easeOut(duration: 0.15), value: replyingTo?.id)
         .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
         .confirmationDialog("report this comment?", isPresented: Binding(
@@ -137,12 +153,48 @@ struct CommentsSheet: View {
         }
     }
 
+    /// "—— view 3 replies" under a comment, or "—— hide replies" once they're showing.
+    private func repliesToggle(_ id: UUID, count: Int, open: Bool) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                if open { opened.remove(id) } else { opened.insert(id) }
+            }
+            replyTaps += 1
+        } label: {
+            HStack(spacing: 8) {
+                Rectangle().fill(theme.softInk).frame(width: 22, height: Metrics.line)
+                Text(open ? "hide replies" : "view \(count) \(count == 1 ? "reply" : "replies")")
+                    .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
+            }
+            .padding(.vertical, 4).padding(.trailing, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SquishStyle())
+        .padding(.leading, 40)
+        .accessibilityLabel(open ? "hide replies" : "show \(count) \(count == 1 ? "reply" : "replies")")
+    }
+
+    /// Your own name does nothing here: your profile is its own tab.
+    private func open(_ person: Person) {
+        guard person.id != store.me.id else { return }
+        typing = false
+        viewing = person
+    }
+
     private func row(_ c: Comment, isReply: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(person: c.author, size: isReply ? 24 : 30)
+            Button { open(c.author) } label: {
+                Avatar(person: c.author, size: isReply ? 24 : 30)
+            }
+            .buttonStyle(SquishStyle())
+            .accessibilityLabel("@\(c.author.username)'s profile")
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text("@\(c.author.username)").font(PhFont.bold(isReply ? 14 : 15))
+                    Button { open(c.author) } label: {
+                        Text("@\(c.author.username)").font(PhFont.bold(isReply ? 14 : 15))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("opens their profile")
                     Text(Date().timeIntervalSince(c.createdAt) < 60 ? "now"
                          : c.createdAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))
                         .font(PhFont.mono(11)).foregroundStyle(theme.softInk)
@@ -215,7 +267,7 @@ struct CommentsSheet: View {
                             Text(pick).font(PhFont.mono(13))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                                 .background(Pill().fill(theme.chip))
-                                .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+                                .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
                         }
                         .buttonStyle(SquishStyle())
                     }
@@ -254,7 +306,7 @@ struct CommentsSheet: View {
             }
             .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
             .background(Pill().fill(theme.card))
-            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
 
             if let message = problem?.message ?? (failed ? "couldn't post that. try again?" : nil) {
                 Text(message).font(PhFont.mono(12)).foregroundStyle(theme.ink)
@@ -268,6 +320,7 @@ struct CommentsSheet: View {
         guard !sending else { return }
         sending = true
         let draft = text, parent = replyingTo
+        if let parent { opened.insert(parent.replyTo ?? parent.id) }
         Task {
             defer { sending = false }
             do {

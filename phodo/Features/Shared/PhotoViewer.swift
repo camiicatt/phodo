@@ -55,8 +55,7 @@ struct PhotoViewer: View {
 
                     photo
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(theme.ink, lineWidth: Metrics.line))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
                         .scaleEffect(scale)
                         .offset(x: offset.width, y: offset.height)
                         .zIndex(1)
@@ -90,8 +89,7 @@ struct PhotoViewer: View {
                         .shadow(color: theme.ink.opacity(0.12), radius: 12, y: 6)
                         .opacity(zoomed ? 0 : 1)
                 )
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(theme.ink, lineWidth: 1.5).opacity(zoomed ? 0 : 1))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.ink, lineWidth: 1.5).opacity(zoomed ? 0 : 1))
                 .overlay(alignment: .top) {
                     WashiTape().offset(y: -15).rotationEffect(.degrees(-4))
                         .opacity(zoomed ? 0 : 1)
@@ -111,7 +109,7 @@ struct PhotoViewer: View {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .medium))
                     .foregroundStyle(theme.ink).frame(width: 44, height: 44)
                     .background(Circle().fill(theme.card))
-                    .overlay(Circle().stroke(theme.ink, lineWidth: Metrics.line))
+                    .overlay(Circle().strokeBorder(theme.ink, lineWidth: Metrics.line))
             }
             .buttonStyle(SquishStyle())
             .accessibilityLabel("close")

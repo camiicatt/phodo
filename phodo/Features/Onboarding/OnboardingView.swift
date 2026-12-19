@@ -223,7 +223,7 @@ struct ColorPresetPicker: View {
                         HStack(spacing: 0) { t.bg; t.photoTint; t.ink }
                             .frame(height: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(t.ink, lineWidth: selected ? 2.5 : 1))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(t.ink, lineWidth: selected ? 2.5 : 1))
                         Text(preset.name).font(PhFont.mono(13))
                     }
                 }
@@ -253,7 +253,7 @@ private struct MiniTodayPreview: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Metrics.radius).fill(theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.radius).stroke(theme.ink, lineWidth: Metrics.line))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.radius).strokeBorder(theme.ink, lineWidth: Metrics.line))
     }
 }
 
@@ -280,8 +280,7 @@ struct ReminderPicker: View {
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-            .stroke(theme.ink, lineWidth: Metrics.line))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).strokeBorder(theme.ink, lineWidth: Metrics.line))
         .foregroundStyle(theme.ink)
         .animation(Motion.press, value: on)
         .onAppear {
