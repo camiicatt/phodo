@@ -299,7 +299,7 @@ struct SettingsSheet: View {
                         // signed in with Apple: Apple asks you once more, so phodo can cancel that login too
                         var appleCode: String?
                         if await store.usesApple() {
-                            appleCode = try await AppleSignIn.authorize().authorizationCode
+                            appleCode = try await askAppleAgain()
                         }
                         try await store.deleteAccount(appleCode: appleCode)
                         dismiss()
@@ -317,6 +317,23 @@ struct SettingsSheet: View {
 
     @State private var confirmDelete = false
     @State private var deleteError: String?
+
+    /// Apple's "confirm it's you" sheet, for the code that cancels the Apple login.
+    /// It can't open while the "delete your account?" menu is still closing (that's why
+    /// it never showed), so wait for that first, and try once more if it still fails.
+    /// Closing it yourself stops the delete; if Apple can't show it at all, the account
+    /// is deleted anyway, just without cancelling the Apple login.
+    private func askAppleAgain() async throws -> String? {
+        for attempt in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(attempt == 0 ? 600 : 900))
+            do {
+                return try await AppleSignIn.authorize().authorizationCode
+            } catch where !error.isAppleCancel {
+                print("[phodo] asking apple again failed (try \(attempt + 1)): \(error)")
+            }
+        }
+        return nil
+    }
 }
 
 /// Only @camicat sees this: send one notification to everyone with notifications on.

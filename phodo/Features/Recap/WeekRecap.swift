@@ -233,9 +233,9 @@ struct WeekRecap: View {
     /// "nov 10 – 16" (or "nov 28 – dec 4").
     private var range: String {
         guard let first = posts.first?.day.date,
-              let start = Calendar.current.dateInterval(of: .weekOfYear, for: first)?.start,
-              let end = Calendar.current.date(byAdding: .day, value: 6, to: start) else { return "" }
-        let sameMonth = Calendar.current.isDate(start, equalTo: end, toGranularity: .month)
+              let start = Calendar.recapWeek.dateInterval(of: .weekOfYear, for: first)?.start,
+              let end = Calendar.recapWeek.date(byAdding: .day, value: 6, to: start) else { return "" }
+        let sameMonth = Calendar.recapWeek.isDate(start, equalTo: end, toGranularity: .month)
         let a = start.formatted(.dateTime.month(.abbreviated).day())
         let b = sameMonth ? end.formatted(.dateTime.day()) : end.formatted(.dateTime.month(.abbreviated).day())
         return "\(a) – \(b)".lowercased()
@@ -419,5 +419,16 @@ extension EnvironmentValues {
     var introPlaying: Bool {
         get { self[IntroPlayingKey.self] }
         set { self[IntroPlayingKey.self] = newValue }
+    }
+}
+
+extension Calendar {
+    /// Recap weeks run Monday to Sunday everywhere, so the recap of the week that just
+    /// ended shows on Monday (the phone's own calendar starts weeks on Sunday in the US).
+    static var recapWeek: Calendar {
+        var cal = Calendar.current
+        cal.firstWeekday = 2      // Monday
+        cal.minimumDaysInFirstWeek = 4
+        return cal
     }
 }

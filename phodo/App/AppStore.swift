@@ -225,6 +225,7 @@ final class AppStore {
         try await account.deleteAccount()
         journal.wipe(id)
         reset()
+        loadError = "your account and everything in it is deleted. bye for now ☾"   // shown on the sign-in screen
     }
 
     private func reset() {
@@ -341,7 +342,7 @@ final class AppStore {
 
     /// Last week's photos, one per day, oldest first (what the recap flips through).
     var lastWeekPosts: [Post] {
-        let cal = Calendar.current
+        let cal = Calendar.recapWeek
         guard let thisWeek = cal.dateInterval(of: .weekOfYear, for: Date()),
               let lastStart = cal.date(byAdding: .day, value: -7, to: thisWeek.start) else { return [] }
         let from = LocalDay(lastStart), to = LocalDay(thisWeek.start)
@@ -352,7 +353,7 @@ final class AppStore {
 
     /// The first day of this week, as stored once the recap has been seen.
     private var thisWeekKey: String {
-        LocalDay(Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()).key
+        LocalDay(Calendar.recapWeek.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()).key
     }
 
     /// A new week started and last week had photos that haven't been recapped yet.

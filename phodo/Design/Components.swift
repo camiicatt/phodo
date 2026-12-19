@@ -419,6 +419,7 @@ private struct PageModifier: ViewModifier {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(theme.bg.ignoresSafeArea())
             .tint(theme.ink)
+            .toggleStyle(PhodoToggleStyle())       // every switch on a phodo page looks the same
     }
 }
 
@@ -498,5 +499,89 @@ private struct TextPromptSheet: View {
         })
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear { typing = true }
+    }
+}
+
+/// phodo's on/off setting: a checkbox (✓ when on) at the end of the row, and the
+/// row in its own outlined box so each setting stands apart. Pass `boxed: false`
+/// when the row already sits in a box with other things (the daily nudge).
+struct PhodoToggleStyle: ToggleStyle {
+    var boxed = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, boxed: boxed)
+    }
+
+    private struct Row: View {
+        @Environment(\.theme) private var theme
+        @Environment(\.isEnabled) private var isEnabled
+        let configuration: Configuration
+        let boxed: Bool
+
+        var body: some View {
+            let on = configuration.isOn
+            Button {
+                withAnimation(Motion.press) { configuration.isOn.toggle() }
+            } label: {
+                HStack(spacing: 12) {
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                        .fill(on ? theme.ink : theme.card)
+                        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                            .stroke(theme.ink, lineWidth: 1.5))
+                        .overlay {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(theme.bg)
+                                .scaleEffect(on ? 1 : 0.4)
+                                .opacity(on ? 1 : 0)
+                        }
+                        .frame(width: 28, height: 28)
+                }
+                .padding(.horizontal, boxed ? 16 : 0).padding(.vertical, boxed ? 14 : 0)
+                .background {
+                    if boxed {
+                        RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card)
+                    }
+                }
+                .overlay {
+                    if boxed {
+                        RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                            .stroke(theme.ink, lineWidth: Metrics.line)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(theme.ink)
+            .opacity(isEnabled ? 1 : 0.4)
+            .sensoryFeedback(.selection, trigger: on)
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        }
+    }
+}
+
+/// A time of day shown as a phodo chip ("9:00 pm"). Tapping it opens the
+/// system time picker, which sits invisibly on top so the look stays phodo's.
+struct TimeChip: View {
+    @Environment(\.theme) private var theme
+    @Binding var time: Date
+
+    var body: some View {
+        Text(time.formatted(date: .omitted, time: .shortened).lowercased())
+            .font(PhFont.mono(16))
+            .foregroundStyle(theme.ink)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(Pill().fill(theme.card))
+            .overlay(Pill().stroke(theme.ink, lineWidth: Metrics.line))
+            .overlay {
+                DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .colorMultiply(.clear)          // invisible, but still the thing you tap
+                    .blendMode(.destinationOver)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("reminder time, \(time.formatted(date: .omitted, time: .shortened))")
     }
 }

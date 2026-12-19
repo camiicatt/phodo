@@ -71,15 +71,15 @@ enum SampleData {
     /// Seven made-up pics for last week, only for trying the recap (-showRecap)
     /// on an account with nothing from last week. Drawn here, never uploaded.
     static func recapDemo(_ me: Person) -> [Post] {
-        let start = Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
+        let start = Calendar.recapWeek.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
         let shots: [(String, UIColor, UIColor, CGFloat)] = [
-            ("sunday pancakes", .systemOrange, .systemYellow, 1.0),
             ("rainy walk", .systemTeal, .systemIndigo, 1.25),
             ("library window seat", .systemBrown, .systemOrange, 0.8),
             ("sunset from the bus", .systemPink, .systemPurple, 1.1),
             ("new plant!!", .systemGreen, .systemMint, 1.3),
             ("movie night", .systemIndigo, .systemPurple, 0.75),
             ("park with the girls", .systemCyan, .systemGreen, 1.0),
+            ("sunday pancakes", .systemOrange, .systemYellow, 1.0),
         ]
         return shots.enumerated().map { i, shot in
             let (caption, top, bottom, aspect) = shot

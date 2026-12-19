@@ -3,6 +3,21 @@
   "releases": [
     {
       "version": "1.0.0",
+      "build": "15",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- your week on replay now shows on mondays, covering monday to sunday of the week that just ended\n\nalso in this build (from 14):\n- settings are checkboxes, each in its own box. the daily nudge time matches your color\n- deleting an apple account: apple asks you to confirm first, and phodo tells you it's gone\n- fixed \"turning on notifications didn't work\" after switching accounts on the same phone\n\nplease try:\n- opening phodo on monday: the replay should show last week (mon–sun)\n- turning the daily nudge on and off, and changing its time\n- signing out and into a different account, then checking you still get notifications"
+    },
+    {
+      "version": "1.0.0",
+      "build": "14",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- settings are checkboxes now, each in its own box. the daily nudge time matches your color\n- after deleting your account, phodo tells you it's gone\n\nfixed:\n- deleting an account made with apple: apple now asks you to confirm first\n- \"turning on notifications didn't work\" after switching accounts on the same phone\n\nplease try:\n- turning the daily nudge on and off, and changing its time\n- signing in with apple, then deleting that account (apple should ask you to confirm)\n- signing out and into a different account, then checking you still get notifications"
+    },
+    {
+      "version": "1.0.0",
+      "build": "13",
+      "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- your week on replay: the first time you open phodo in a new week, it flips through last week's pics. tap to toss each one aside, then they all spread out. tap replay to watch again\n- reply to comments: tap \"reply\" under any comment. the person you answered gets a notification\n- \"just me\" pics now stay only on your phone. if you change one to friends or everyone, it uploads then\n- sign in with apple, next to the email code\n- a little tap you can feel when you add a friend from their profile\n\nplease try:\n- replying to a friend's comment, and replying to a reply\n- posting a \"just me\" pic, then switching it to friends\n- signing out and back in with apple\n- the weekly replay on monday (sunday if your week starts sunday)"
+    },
+    {
+      "version": "1.0.0",
       "build": "12",
       "whatToTest": "phodo 1.0 ☾ thanks for testing!\n\nnew:\n- friends' journals: open a friend's profile and tap the calendar tab to see the days they posted. tap a day to see it\n- one big pic at a time: turn it on in settings → feed if you'd rather scroll one post at a time instead of two columns\n- the ••• menu on posts is now a phodo-style sheet. try save, love, who sees it, delete, report and block (delete, block and report ask \"sure?\" first)\n- the phodo icon on your home screen shows a number for new friend posts, new comments on your posts and friend requests. it updates when you open the app\n\nfixed:\n- the add-friend button on profiles with long names was an empty box. it's a circle now\n- holding a post: the label on the bubble you slide onto no longer hides behind the other bubbles\n\nplease try:\n- a friend's journal tab, and opening a few of their days\n- the one-big-pic setting, on and off\n- opening ••• on your own posts and on someone else's\n- getting a comment from a friend, then checking the number on the app icon"
     }

@@ -259,17 +259,31 @@ private struct MiniTodayPreview: View {
 
 struct ReminderPicker: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.theme) private var theme
     @State private var on = false
     @State private var time = Calendar.current.date(bySettingHour: 20, minute: 0, second: 0, of: Date())!
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // one box: the checkbox, and the time once it's on
+        VStack(alignment: .leading, spacing: 14) {
             Toggle(isOn: $on) { Text("remind me").font(PhFont.body(20)) }
+                .toggleStyle(PhodoToggleStyle(boxed: false))
             if on {
-                DatePicker("at", selection: $time, displayedComponents: .hourAndMinute)
-                    .font(PhFont.mono(15))
+                InkLine().opacity(0.4)
+                HStack {
+                    Text("at").font(PhFont.mono(15))
+                    Spacer()
+                    TimeChip(time: $time)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+            .stroke(theme.ink, lineWidth: Metrics.line))
+        .foregroundStyle(theme.ink)
+        .animation(Motion.press, value: on)
         .onAppear {
             on = store.reminderTime != nil
             if let t = store.reminderTime { time = t }

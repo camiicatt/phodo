@@ -311,10 +311,17 @@ final class SupabaseSocialService: SocialService {
     // MARK: notifications
 
     func savePushToken(_ token: String, sandbox: Bool) async throws {
-        struct Row: Encodable { let token: String; let user_id: UUID; let sandbox: Bool; let updated_at: Date }
-        try await client.from("push_tokens")
-            .upsert(Row(token: token, user_id: try me, sandbox: sandbox, updated_at: Date()), onConflict: "token")
-            .execute()
+        do {
+            // moves this phone's token to whoever is signed in now (see migration 0014)
+            struct Params: Encodable { let p_token: String; let p_sandbox: Bool }
+            try await client.rpc("claim_push_token", params: Params(p_token: token, p_sandbox: sandbox)).execute()
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            // the database doesn't have claim_push_token yet: the old way (fine unless the phone changed accounts)
+            struct Row: Encodable { let token: String; let user_id: UUID; let sandbox: Bool; let updated_at: Date }
+            try await client.from("push_tokens")
+                .upsert(Row(token: token, user_id: try me, sandbox: sandbox, updated_at: Date()), onConflict: "token")
+                .execute()
+        }
     }
 
     func mutes() async throws -> Set<UUID> {

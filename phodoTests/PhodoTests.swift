@@ -716,6 +716,19 @@ final class LocalJournalTests: XCTestCase {
     }
 }
 
+final class RecapWeekTests: XCTestCase {
+    func testWeeksRunMondayToSunday() {
+        let cal = Calendar.recapWeek
+        // a Sunday and the Monday after it are in different recap weeks
+        let sunday = DateComponents(calendar: .current, year: 2026, month: 12, day: 13, hour: 21).date!
+        let monday = DateComponents(calendar: .current, year: 2026, month: 12, day: 14, hour: 9).date!
+        let sundayWeek = cal.dateInterval(of: .weekOfYear, for: sunday)!
+        XCTAssertEqual(cal.component(.weekday, from: sundayWeek.start), 2)          // starts on a Monday
+        XCTAssertEqual(LocalDay(sundayWeek.start).key, LocalDay(DateComponents(calendar: .current, year: 2026, month: 12, day: 7).date!).key)
+        XCTAssertEqual(LocalDay(cal.dateInterval(of: .weekOfYear, for: monday)!.start).key, LocalDay(monday).key)
+    }
+}
+
 final class CollageLayoutTests: XCTestCase {
     func testEveryPhotoGetsASpotInsideTheBox() {
         let size = CGSize(width: 380, height: 640)
