@@ -7,11 +7,11 @@ Change **1.0** to:
 ```
 1.1.0
 ```
-Do this first. Build 18 is version 1.1.0, and it won't show up under **Add Build** while the page says 1.0.
+Do this first. Build 20 is version 1.1.0, and it won't show up under **Add Build** while the page says 1.0.
 
 ## Promotional text
 ```
-one pic a day, just for your people. post something small, see what your friends are up to, and watch your week play back every monday ☾
+a photo diary you share with your friends. post one pic a day, save your favorites in scrapbooks, and get your week back as a stack of polaroids every monday.
 ```
 
 ## Description
@@ -82,8 +82,8 @@ phodo is a photo diary: people post one photo a day and choose who sees it (frie
 
 HOW TO SIGN IN
 1. On the first screen, tap "i already have an account".
-2. Tick the box to agree to the terms.
-3. Type review@phodo.app in the email field. A password field appears for this address only.
+2. Type review@phodo.app in the email field. A password field appears for this address only.
+3. Tick the box at the bottom to agree to the terms.
 4. Enter the password from the Sign-In Information above and tap "let me in".
 Everyone else signs in with Apple or with a code sent by email, which is why this account uses a password.
 

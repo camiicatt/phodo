@@ -6,7 +6,7 @@ Created by Camille Rivera (solo project).
 
 ## 2. Application name and what it does
 
-**phodo** is a one-pic-a-day photo journal for you and your close friends. Each day you post one photo (or just a few words) with a caption and tags, and choose who sees it: friends, everyone, or just you. Your friends' posts show up in a cozy feed, and over time your posts turn into a calendar journal of your life.
+**Think BeReal meets Pinterest.** phodo is a one-pic-a-day photo journal for you and your close friends. Each day you post one photo (or just a few words) with a caption and tags, and choose who sees it: friends, everyone, or just you. Your friends' posts show up in a cozy feed, and over time your posts turn into a calendar journal of your life.
 
 ## 3. Video demonstration
 

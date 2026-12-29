@@ -3,6 +3,16 @@
   "releases": [
     {
       "version": "1.1.0",
+      "build": "20",
+      "whatToTest": "phodo 1.1 ☾ thanks for testing!\n\nfixed:\n- zooming in on a photo is smooth now. it zooms in right where you pinch, and it can't slide off the screen\n- tall photos sit in the middle of their frame\n\nplease try:\n- opening a photo, pinching in and out, and dragging it around\n- double-tapping a photo to zoom in, then again to zoom out\n- pulling a photo away to close it"
+    },
+    {
+      "version": "1.1.0",
+      "build": "19",
+      "whatToTest": "phodo 1.1 ☾ a tidier version of the last build\n\nnew:\n- your pics show right away when you open phodo, instead of loading again\n- a simpler today page. tap the date at the top to post for another day\n- scrapbooks: tap ••• to choose who sees one, rename it or delete it\n- sign in: the terms box is at the bottom now\n\nplease try:\n- closing phodo all the way and opening it again. your pics should already be there\n- posting for a day you missed\n- making a scrapbook public, then private again"
+    },
+    {
+      "version": "1.1.0",
       "build": "18",
       "whatToTest": "phodo 1.1 ☾ thanks for testing!\n\nnew:\n- a new intro that shows what phodo is, and a smoother sign-up\n- new phodo cats, on the icon and napping around the app\n- the explore tab is now \"feed\". it opens on friends, and you swipe sideways for everyone\n- tap \"friends\" on your profile to see all your friends. adding people has its own page\n- draw your own trim: make a little pixel pattern that frames your pics\n- support phodo: an optional tip jar in settings\n- a scroll bar that matches your colors\n\nplease try:\n- swiping between friends and everyone, and pulling down to refresh on both\n- finding a friend from your profile, and adding someone new\n- signing out and back in, and telling me if anything is confusing\n- buying the trim or a tip, if you see prices. testflight never charges you"
     },

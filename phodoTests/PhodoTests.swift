@@ -887,3 +887,53 @@ final class SavedPostsTests: XCTestCase {
         XCTAssertTrue(SavedPosts.load(for: other, from: file) { _ in true }.isEmpty)
     }
 }
+
+final class PhotoZoomTests: XCTestCase {
+    private let screen = CGSize(width: 400, height: 800)
+    private let photo = CGRect(x: 40, y: 200, width: 320, height: 320)
+    private var center: CGPoint { CGPoint(x: photo.midX, y: photo.midY) }
+
+    /// Which bit of the unzoomed photo is showing at `p`.
+    private func under(_ p: CGPoint, _ z: PhotoZoom) -> CGPoint {
+        CGPoint(x: center.x + (p.x - center.x - z.offset.width) / z.scale,
+                y: center.y + (p.y - center.y - z.offset.height) / z.scale)
+    }
+
+    func testPhotoStaysUnderTheFingers() {
+        var z = PhotoZoom()
+        var from = CGPoint(x: 100, y: 260)
+        let start = under(from, z)
+        for step in 1...20 {
+            let to = CGPoint(x: 100 + CGFloat(step) * 4, y: 260 - CGFloat(step) * 2)
+            z.pinch(by: 1.05, from: from, to: to, center: center)
+            from = to
+        }
+        XCTAssertEqual(z.scale, pow(1.05, 20), accuracy: 0.001)
+        XCTAssertEqual(under(from, z).x, start.x, accuracy: 0.01)
+        XCTAssertEqual(under(from, z).y, start.y, accuracy: 0.01)
+    }
+
+    func testNeverRestsOffScreenOrPastTheLimit() {
+        for scale in [1.2, 2.5, 6.0] {
+            for far in [-5000.0, 0, 5000] {
+                let z = PhotoZoom(scale: scale, offset: CGSize(width: far, height: far)).settled(photo: photo, screen: screen)
+                XCTAssertLessThanOrEqual(z.scale, PhotoZoom.most + 0.001)
+                for (mid, length, room) in [(photo.midX + z.offset.width, photo.width * z.scale, screen.width),
+                                            (photo.midY + z.offset.height, photo.height * z.scale, screen.height)] {
+                    let low = mid - length / 2, high = mid + length / 2
+                    if length >= room {   // fills the screen: no gap on either side
+                        XCTAssertLessThanOrEqual(low, 0.01); XCTAssertGreaterThanOrEqual(high, room - 0.01)
+                    } else {              // smaller: centered, the same gap on both sides
+                        XCTAssertEqual(low, room - high, accuracy: 0.01)
+                    }
+                }
+            }
+        }
+    }
+
+    func testRestingSpotDoesNotMove() {
+        let z = PhotoZoom(scale: 3, offset: CGSize(width: 50, height: -20))
+        XCTAssertEqual(z.settled(photo: photo, screen: screen), z)
+        XCTAssertEqual(z.stretched(photo: photo, screen: screen), z)
+    }
+}
