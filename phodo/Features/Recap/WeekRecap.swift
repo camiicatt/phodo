@@ -91,6 +91,9 @@ struct WeekRecap: View {
             reroll()
             try? await Task.sleep(for: .milliseconds(250))
             current = 0
+            #if DEBUG
+            if ShotData.screen == "recap" { current = 7 }   // screenshots: straight to the end
+            #endif
         }
         // more photos arrived after it opened (saved copies first, then the full list): tilt those too
         .onChange(of: posts.count) { _, n in
@@ -272,7 +275,7 @@ struct WeekRecap: View {
     @ViewBuilder
     private func photo(_ post: Post) -> some View {
         let tint = post.tint ?? theme.photoTint
-        if let image = images[post.id] {
+        if let image = images[post.id] ?? post.image {
             tint.overlay { Image(uiImage: image).resizable().scaledToFill() }
         } else {
             tint.overlay { CachedImage(url: post.fullURL) { CachedImage(url: post.thumbURL) } }

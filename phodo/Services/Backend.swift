@@ -6,7 +6,7 @@ import SwiftUI
 enum Backend {
     static let client: SupabaseClient? = {
         // unit tests always use the in-memory mocks, never the real project
-        guard !isTesting else { return nil }
+        guard !isTesting, !isDemo else { return nil }
         guard let host = Bundle.main.object(forInfoDictionaryKey: "SupabaseHost") as? String, !host.isEmpty,
               let key = Bundle.main.object(forInfoDictionaryKey: "SupabaseKey") as? String, !key.isEmpty,
               let url = URL(string: "https://\(host)") else { return nil }
@@ -17,6 +17,14 @@ enum Backend {
 
     /// Running under XCTest (Xcode sets this for the test run).
     static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// Debug builds launched with -demo: fake data, no account needed, nothing uploaded.
+    static let isDemo: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-demo")
+        #else
+        return false
+        #endif
+    }()
 }
 
 /// Postgres error code for "unique constraint violated".

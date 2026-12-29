@@ -51,7 +51,7 @@ struct ThemePreset: Identifiable, Hashable {
 ///   softInk             → secondary text (#4A4560)
 ///   ink       darkest   → text, 1px lines, primary buttons (#1C1A27)
 ///
-///   shade               → background of the "your people" and search sheets: a deeper
+///   shade               → background of the friends and search sheets: a deeper
 ///                         tone of the page (deeper + richer in dark themes) so they feel
 ///                         like their own place
 ///   frame               → the mat around a full-screen photo: a deeper shade of the

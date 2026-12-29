@@ -12,10 +12,10 @@ This is the map of the app: what each piece does, how a post moves from your cam
 |---|---|
 | Xcode project (XcodeGen), iOS 17+, SwiftUI | ✅ builds |
 | Design system: color presets, brightness ramp, dark mode, components | ✅ |
-| Onboarding: you → your color → daily nudge | ✅ |
+| Intro (what phodo is, 4 cards) → sign in → you → your color → make it yours → daily nudge | ✅ |
 | Today: pick or take a photo, edit, caption, tags, friends/just me, one post a day | ✅ (backend is in-memory) |
 | Photo pipeline: downsample, strip GPS, full + thumb JPEGs, average color | ✅ unit-tested |
-| Friends feed (masonry, "that's everyone"), save to board | ✅ sample data |
+| Feed tab: opens on friends (masonry, "that's everyone"), swipe sideways for everyone; opens on everyone if you have no friends yet | ✅ sample data |
 | Profile: pics / journal calendar, edit profile, settings | ✅ |
 | Boards | ✅ in memory |
 | Daily reminder (local notification) | ✅ |
@@ -25,8 +25,9 @@ This is the map of the app: what each piece does, how a post moves from your cam
 | Sign in with Apple (plus revoking it on account delete, `apple-revoke` function) | ✅ needs the Apple provider on in Supabase and the `APPLE_SIGNIN_*` secrets |
 | Boards in Supabase (create, rename, delete, save/unsave) | ✅ |
 | Multiple posts a day + filling in missed days (no future) | ✅ migration `0003` |
-| Friends: search by @username, requests, accept/decline, remove, invite link | ✅ |
-| Explore: posts shared with "everyone" | ✅ |
+| Friends: "N friends" on your profile opens your friends (`FriendsSheet`); adding is separate (`FriendFinder`: search, requests, suggestions, invite) | ✅ |
+| Everyone page of the feed tab: posts shared with "everyone" | ✅ |
+| Themed scroll bar at the screen edge (`inkScrollBar()`, iOS 18+; hidden on iOS 17) | ✅ |
 | Long-press any post: save to board · add friend · report · block · delete | ✅ |
 | Profile pictures (square, 512px, private `avatars` bucket) | ✅ |
 | Light *and* dark color presets (phodo ignores the phone's dark mode) | ✅ see `docs/images/theme-gallery.png` |
@@ -124,7 +125,7 @@ flowchart LR
     end
 ```
 
-Every onboarding step can be skipped. The app asks for notification permission at step 3, right after the user says yes to a reminder, because people are much more likely to allow it then.
+The intro (`WelcomeView`) shows until someone taps "get started"; after that, signing out goes straight to sign-in. Setup asks for a username, name and birthday, then a color, then a pic, trim and face, then an optional reminder. The line above the button says what's still missing. The app asks for notification permission at the very end.
 
 ---
 
@@ -327,6 +328,8 @@ erDiagram
 
 **"just me" posts never leave the phone.** They're saved by `LocalJournal` (Application Support, one folder per account) instead of Supabase, so the admin dashboard and the database never see them. Changing one to friends / everyone uploads it then, keeping the same post id, and deletes the phone copy. They're included in iCloud/computer backups but are lost if the app is deleted. They can't go in a scrapbook until shared, since scrapbooks live in the database. Turning an uploaded post to "just me" moves it onto the phone and deletes it from Supabase (its comments, likes and scrapbook saves go with it). "just me" posts uploaded before this are moved the same way on the next refresh: downloaded and saved first, deleted from Supabase only after that worked.
 
+**Your posts at launch.** `SavedPosts` keeps your own post list on the phone, so today and profile show your pics right away (photos come from `ImageCache`) while the refresh runs. Cleared on sign-out.
+
 **Weekly recap.** On the first open of a new week, `WeekRecap` flips through last week's photos. `RecentPhotos` keeps your last 7 days of photos (one per day) in Application Support so it opens instantly. Launch with `-showRecap` to see it anytime.
 
 The admin dashboard reads through the `admin` edge function with the service key. It never shows "just me" posts unless they were reported. See [ADMIN.md](ADMIN.md).
@@ -440,7 +443,7 @@ The code is done. These steps connect it to your project:
 ### Getting it on phones
 - **Bundle ID:** `app.phodo` (phodo.app reversed). It's permanent after the first upload.
 - **Signing:** automatic. Put your 10-character Team ID in `DEVELOPMENT_TEAM` in `project.yml`, then run `xcodegen generate`.
-- **Icon:** `phodo/Assets.xcassets/AppIcon.appiconset/icon-1024.png` (placeholder sleepy cat). It's drawn by a script, so swap in a real one anytime.
+- **Icon:** `phodo/Assets.xcassets/AppIcon.appiconset/icon-1024.png` (the curled-up cat). phodo's cats are original drawings made by `tools/art/cats/make.py`, which writes the app icon, `site/icon.png` and the in-app line art (`CatLines` launch and no scrapbooks, `CatLoaf` quiet feed).
 - `ITSAppUsesNonExemptEncryption = false` skips the export-compliance question on every upload, because phodo only uses standard HTTPS.
 
 **Your phone:** sign in to Xcode → Settings → Accounts, turn on Developer Mode on the phone, plug it in, pick it in Xcode, and press ⌘R.

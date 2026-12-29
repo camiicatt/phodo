@@ -23,10 +23,7 @@ struct AvatarPickerRow: View {
                                 .frame(width: 24, height: 24)
                                 .background(Circle().fill(theme.ink))
                         }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(uploading ? "saving…" : title).font(PhFont.bold(17))
-                        Text("it gets cropped to a circle").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
-                    }
+                    Text(uploading ? "saving…" : title).font(PhFont.bold(17))
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -60,8 +57,16 @@ struct AvatarPickerRow: View {
 /// Pick a pixel trim (shown under your name, and around your pics).
 struct TrimPicker: View {
     @Environment(\.theme) private var theme
+    @Environment(Purchases.self) private var purchases
     @Binding var selection: String
     var allowNone = true
+
+    @State private var drawing = false
+    @State private var unlocking = false
+    /// Unlocked from the unlock sheet: open the grid once that sheet has closed.
+    @State private var drawAfterUnlock = false
+
+    private var drawn: PixelTrim? { PixelTrim(rawValue: selection).flatMap { $0.isCustom ? $0 : nil } }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -82,8 +87,47 @@ struct TrimPicker: View {
                     .accessibilityLabel("\(t.label) trim")
                     .accessibilityAddTraits(selection == t.rawValue ? .isSelected : [])
                 }
+                // your own drawn trim (tap to change it), then "draw your own"
+                if let drawn {
+                    Button { drawing = true } label: {
+                        PixelTrimView(trim: drawn, pixel: 2)
+                            .frame(width: 86)
+                            .padding(.horizontal, 10).padding(.vertical, 10)
+                            .background(Pill().fill(theme.card))
+                            .overlay(Pill().strokeBorder(theme.ink, lineWidth: 2))
+                    }
+                    .buttonStyle(SquishStyle())
+                    .accessibilityLabel("your own trim, tap to change it")
+                    .accessibilityAddTraits(.isSelected)
+                }
+                Button {
+                    if purchases.ownsDrawing { drawing = true } else { unlocking = true }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(drawn == nil ? "✎ draw your own" : "✎ draw again").font(PhFont.mono(13))
+                        if !purchases.ownsDrawing, let price = purchases.drawTrim?.displayPrice {
+                            Text(price).font(PhFont.mono(11)).foregroundStyle(theme.softInk)
+                        }
+                    }
+                    .padding(.horizontal, 12).frame(height: 44)
+                    .background(Pill().fill(theme.chip))
+                    .overlay(Pill().strokeBorder(theme.ink, style: StrokeStyle(lineWidth: Metrics.line, dash: [4, 3])))
+                }
+                .buttonStyle(SquishStyle())
             }
             .padding(2)
+        }
+        .sheet(isPresented: $drawing) {
+            TrimDrawSheet(start: drawn) { trim in withAnimation(.snappy) { selection = trim.rawValue } }
+                .environment(\.theme, theme)
+        }
+        .sheet(isPresented: $unlocking, onDismiss: {
+            if drawAfterUnlock { drawAfterUnlock = false; drawing = true }
+        }) {
+            TrimUnlockSheet { drawAfterUnlock = true }
+                .environment(\.theme, theme)
+                .environment(purchases)
+                .presentationDetents([.large])
         }
     }
 }
@@ -130,8 +174,6 @@ struct FinishProfileSheet: View {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("make your\nprofile yours").font(PhFont.title(40))
-                    Text("new: pick a trim (it frames your pics too) and a face for your name.")
-                        .font(PhFont.mono(13)).foregroundStyle(theme.softInk)
                 }
                 AvatarPickerRow(title: store.me.avatarPath == nil ? "add a profile pic" : "change profile pic")
 
@@ -171,6 +213,7 @@ struct FinishProfileSheet: View {
             .foregroundStyle(theme.ink)
             .padding(.top, 28).padding(.bottom, 20)
         }
+        .inkScrollBar()
         .phodoPage()
         .onAppear { trim = store.me.nameTrim; face = store.me.face; bio = store.me.bio }
     }

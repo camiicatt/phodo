@@ -46,6 +46,7 @@ struct SearchSheet: View {
             .padding(.top, 24).padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .inkScrollBar()
         .phodoPage()
         .holdMenuHost()
         .animation(.easeOut(duration: 0.18), value: tag)

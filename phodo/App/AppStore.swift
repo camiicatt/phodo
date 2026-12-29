@@ -16,7 +16,9 @@ final class AppStore {
 
     var phase: Phase = .loading
     var me: Person
-    var myPosts: [Post] = []
+    var myPosts: [Post] = [] {
+        didSet { if isLive { SavedPosts.save(myPosts, for: me.id) } }   // so they're there at the next launch
+    }
     var feed: [Post] = []          // friends, last 24h
     var explore: [Post] = []       // "everyone" posts
     var connections: [Connection] = []
@@ -108,7 +110,14 @@ final class AppStore {
         #if DEBUG
         // simulator testing only: `-demoSignedIn` skips sign-up in the keyless demo copy
         if !isLive && ProcessInfo.processInfo.arguments.contains("-demoSignedIn") {
-            me = SampleData.me; phase = .ready; await load(); return
+            me = SampleData.me; phase = .ready; await load()
+            // `-demoEmpty`: a quiet day with no scrapbooks, to look at the empty screens
+            if ProcessInfo.processInfo.arguments.contains("-demoEmpty") { feed = []; boards = [] }
+            // `-shot <screen>`: App Store screenshots (see ShotData)
+            if ShotData.screen != nil {
+                me = ShotData.me; feed = ShotData.feed(); myPosts = ShotData.mine(me); boards = ShotData.boards(myPosts)
+            }
+            return
         }
         #endif
         guard let uid = await account.restore() else { phase = .signedOut; return }
@@ -155,6 +164,7 @@ final class AppStore {
             if let profile = try await account.profile(uid) {
                 me = profile
                 applyTheme(profile.theme)
+                await showSavedPosts()
                 phase = .ready
                 await load()
             } else {
@@ -165,6 +175,17 @@ final class AppStore {
             loadError = error.localizedDescription
             phase = .signedOut
         }
+    }
+
+    /// Your posts from last time, up before the server answers. The pics on the today page
+    /// are read in first (a few small files), so they're there on its first frame.
+    private func showSavedPosts() async {
+        guard isLive, myPosts.isEmpty else { return }
+        let saved = SavedPosts.load(for: me)
+        guard !saved.isEmpty else { return }
+        let weekAgo = LocalDay.today.adding(days: -6)
+        await ImageCache.shared.warm(saved.filter { $0.day >= weekAgo }.compactMap(\.thumbURL))
+        myPosts = Self.sortedMine(saved + journal.posts(for: me))
     }
 
     // MARK: profile
@@ -234,7 +255,12 @@ final class AppStore {
         me = SampleData.me
         phase = .signedOut
         Task { await RecentPhotos.shared.clear() }
+        SavedPosts.clear()
     }
+
+    /// The feed tab opens on friends. Only someone we know has no friends yet starts on
+    /// everyone (before the first load finishes we don't know, so: friends).
+    var feedStart: FeedPage { lastLoaded != nil && friends.isEmpty ? .everyone : .friends }
 
     // MARK: loading
 
@@ -374,6 +400,9 @@ final class AppStore {
 
     var recapDue: Bool {
         if Self.demoRecap { return true }
+        #if DEBUG
+        if ShotData.screen != nil { return false }
+        #endif
         return defaults.string(forKey: "recapSeenWeek") != thisWeekKey && !lastWeekPosts.isEmpty
     }
 

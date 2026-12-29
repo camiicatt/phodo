@@ -1,0 +1,79 @@
+{
+  "identifier": "A0844C4C-D372-47E8-ACD4-9A0045A2D7EE",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "9159667033",
+      "localizations": [
+        {
+          "description": "Draw a pixel trim for your name and pics. Yours for good.",
+          "displayName": "Draw your own trim",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.phodo.trim.draw",
+      "referenceName": "Draw your own trim",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "2139275446",
+      "localizations": [
+        {
+          "description": "A little thank you for phodo.",
+          "displayName": "Small tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.phodo.tip.small",
+      "referenceName": "Small tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": false,
+      "internalID": "2699327237",
+      "localizations": [
+        {
+          "description": "Helps keep everyone's pics online.",
+          "displayName": "Medium tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.phodo.tip.medium",
+      "referenceName": "Medium tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "1623386386",
+      "localizations": [
+        {
+          "description": "A big thank you for phodo.",
+          "displayName": "Big tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.phodo.tip.large",
+      "referenceName": "Big tip",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "6835706534",
+    "_developerTeamID": "PRRWSX8GBA",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

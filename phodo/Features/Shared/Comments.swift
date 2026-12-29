@@ -109,6 +109,7 @@ struct CommentsSheet: View {
                     .padding(.vertical, 4)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .inkScrollBar()
                 .onChange(of: comments.count) {
                     if let id = justSent ?? comments.last?.id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
                 }

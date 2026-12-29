@@ -716,6 +716,81 @@ final class LocalJournalTests: XCTestCase {
     }
 }
 
+final class ScrollBarTests: XCTestCase {
+    func testBarStaysInsideAndHidesWhenEverythingFits() {
+        XCTAssertFalse(ScrollBarSpot(offset: 0, visible: 700, content: 700).needed)
+        let top = ScrollBarSpot(offset: 0, visible: 700, content: 1400)
+        XCTAssertEqual(top.y, 0); XCTAssertEqual(top.length, 350)
+        let end = ScrollBarSpot(offset: 700, visible: 700, content: 1400)
+        XCTAssertEqual(end.y + end.length, 700)
+        XCTAssertEqual(ScrollBarSpot(offset: 900, visible: 700, content: 1400).y, end.y)     // bouncing
+        XCTAssertEqual(ScrollBarSpot(offset: 0, visible: 700, content: 100_000).length, 36)  // never a speck
+    }
+}
+
+final class FeedStartTests: XCTestCase {
+    @MainActor func testOpensOnFriendsUnlessYouHaveNone() async {
+        let store = AppStore()
+        XCTAssertEqual(store.feedStart, .friends)       // not loaded yet: don't guess
+        await store.load()
+        XCTAssertFalse(store.friends.isEmpty)
+        XCTAssertEqual(store.feedStart, .friends)
+        store.connections = []
+        XCTAssertEqual(store.feedStart, .everyone)
+    }
+}
+
+final class FriendsSheetTests: XCTestCase {
+    func testFriendsAreSortedAndFiltered() {
+        func person(_ username: String, _ name: String) -> Person {
+            var p = SampleData.me
+            p.username = username; p.displayName = name
+            return p
+        }
+        let all = [person("zed", "ana"), person("leo", ""), person("bea", "Zoe")]
+        XCTAssertEqual(FriendsSheet.matching("", in: all).map(\.username), ["zed", "leo", "bea"])
+        XCTAssertEqual(FriendsSheet.matching("@LE", in: all).map(\.username), ["leo"])
+        XCTAssertEqual(FriendsSheet.matching("zo", in: all).map(\.username), ["bea"])
+        XCTAssertTrue(FriendsSheet.matching("nobody", in: all).isEmpty)
+    }
+}
+
+final class DrawnTrimTests: XCTestCase {
+    func testPresetsStillReadByName() {
+        XCTAssertEqual(PixelTrim(rawValue: "hearts")?.tile, PixelTrim.hearts.tile)
+        XCTAssertEqual(PixelTrim(rawValue: "diamonds")?.label, "flowers")
+        XCTAssertNil(PixelTrim(rawValue: ""))
+        XCTAssertNil(PixelTrim(rawValue: "nope"))
+        XCTAssertEqual(PixelTrim.allCases.count, 6)
+        XCTAssertFalse(PixelTrim.hearts.isCustom)
+    }
+
+    func testDrawnTrimRoundTrips() {
+        let grid: [[Character]] = [
+            Array("......"),          // empty rows at the top and bottom are dropped
+            Array(".o..o."),
+            Array("oxxxxo"),
+            Array("......"),
+        ]
+        let trim = PixelTrim(drawing: grid)
+        XCTAssertEqual(trim?.rawValue, "custom:.o..o./oxxxxo")
+        XCTAssertTrue(trim?.isCustom ?? false)
+        XCTAssertEqual(PixelTrim(rawValue: trim!.rawValue)?.tile, [".o..o.", "oxxxxo"])
+    }
+
+    func testRejectsBadPatterns() {
+        XCTAssertNil(PixelTrim(drawing: [Array("....")]))                       // nothing drawn
+        XCTAssertNil(PixelTrim(rawValue: "custom:"))
+        XCTAssertNil(PixelTrim(rawValue: "custom:ab/xo"))                       // only . x o
+        XCTAssertNil(PixelTrim(rawValue: "custom:" + String(repeating: "x", count: 13)))   // too wide
+        XCTAssertNil(PixelTrim(rawValue: "custom:" + Array(repeating: "x", count: 7).joined(separator: "/")))   // too tall
+    }
+
+    func testUnevenRowsArePadded() {
+        XCTAssertEqual(PixelTrim(rawValue: "custom:x/xxo")?.tile, ["x..", "xxo"])
+    }
+}
+
 final class RecapWeekTests: XCTestCase {
     func testWeeksRunMondayToSunday() {
         let cal = Calendar.recapWeek
@@ -773,5 +848,42 @@ final class AppleSignInTests: XCTestCase {
         let a = AppleSignIn.makeNonce(), b = AppleSignIn.makeNonce()
         XCTAssertEqual(a.count, 32)
         XCTAssertNotEqual(a, b)
+    }
+}
+
+final class SavedPostsTests: XCTestCase {
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+    override func tearDown() { try? FileManager.default.removeItem(at: file) }
+
+    private func post(_ me: Person, _ name: String) -> Post {
+        var p = Post(id: UUID(), author: me, day: .today, caption: name, tags: ["coffee"], visibility: .friends,
+                     image: nil, aspect: 1.25, tint: nil)
+        p.thumbURL = URL(string: "https://example.com/\(name)-thumb.jpg?token=old")
+        p.paths = ["\(name)/full.jpg"]
+        return p
+    }
+
+    func testPostsComeBackAfterRelaunch() throws {
+        let me = Person(id: UUID(), username: "me", displayName: "me")
+        let here = post(me, "here"), notHere = post(me, "nothere")
+        SavedPosts.save([here, notHere], for: me.id, to: file)
+        let back = SavedPosts.load(for: me, from: file) { $0.path.contains("/here") }
+        XCTAssertEqual(back.map(\.id), [here.id, notHere.id])
+        XCTAssertEqual(back[0].caption, "here")
+        XCTAssertEqual(back[0].tags, ["coffee"])
+        XCTAssertEqual(back[0].visibility, .friends)
+        XCTAssertEqual(back[0].aspect, 1.25)
+        XCTAssertEqual(back[0].paths, here.paths)
+        XCTAssertEqual(back[0].thumbURL, here.thumbURL)
+        XCTAssertNil(back[1].thumbURL, "an old link is no use unless the photo is already on the phone")
+    }
+
+    func testOnlyForTheSameAccountAndNeverJustMe() {
+        let me = Person(id: UUID(), username: "me", displayName: "me")
+        var secret = post(me, "secret"); secret.isLocal = true
+        SavedPosts.save([secret, post(me, "shared")], for: me.id, to: file)
+        XCTAssertEqual(SavedPosts.load(for: me, from: file) { _ in true }.map(\.caption), ["shared"])
+        let other = Person(id: UUID(), username: "other", displayName: "other")
+        XCTAssertTrue(SavedPosts.load(for: other, from: file) { _ in true }.isEmpty)
     }
 }

@@ -6,6 +6,8 @@ import SwiftUI
 struct AuthView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
+    /// Back to the intro ("what's phodo?").
+    let showIntro: () -> Void
 
     @State private var email = ""
     @State private var code = ""
@@ -14,6 +16,10 @@ struct AuthView: View {
     @State private var errorText: String?
     @State private var password = ""
     @State private var agreed = false
+    /// Goes up when someone tries to continue without ticking the terms: shakes the box.
+    @State private var nudges = 0
+    /// Shows "tick this first" right by the box.
+    @State private var needsTick = false
     /// The nonce for the Apple request in flight (see `AppleSignIn`).
     @State private var appleNonce = ""
     @FocusState private var focused: Bool
@@ -24,15 +30,53 @@ struct AuthView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Spacer().frame(height: 40)
-            Text("phodo").font(PhFont.title(64))
-            Text("one pic a day.\njust for your people.").font(PhFont.mono(16)).foregroundStyle(theme.softInk)
-                .fixedSize(horizontal: false, vertical: true)
-            InkLine().padding(.vertical, 8)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) { page }
+                .readableWidth(560)
+                .padding(.top, 12).padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .inkScrollBar()
+        .foregroundStyle(theme.ink)
+        .phodoPage()
+        .sensoryFeedback(.warning, trigger: nudges)
+        .onChange(of: store.loadError, initial: true) { _, problem in if let problem { errorText = problem } }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("done") { focused = false }.font(PhFont.bold(17))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+            Button(action: codeSent ? otherEmail : showIntro) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .light))
+                    Text(codeSent ? "back" : "what's phodo?")
+                }
+                .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(SquishStyle())
+            VStack(alignment: .leading, spacing: 8) {
+                Text(codeSent ? "check your\nemail" : "come on in").font(PhFont.title(48))
+                    .fixedSize(horizontal: false, vertical: true)
+                if codeSent {
+                    Text("we sent a code to \(email)")
+                        .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let errorText {
+                Text(errorText).font(PhFont.mono(14))
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                        .strokeBorder(theme.ink, lineWidth: Metrics.line))
+            }
 
             if !codeSent {
-                terms
                 appleButton
                 HStack(spacing: 12) {
                     InkLine()
@@ -49,17 +93,16 @@ struct AuthView: View {
                         InkLine()
                     }
                 }
-                Button { Task { isReviewAccount ? await reviewSignIn() : await send() } } label: {
+                Button {
+                    guard agreed else { nudge(); return }
+                    Task { isReviewAccount ? await reviewSignIn() : await send() }
+                } label: {
                     if busy { ProgressView().tint(theme.bg) } else { Text(isReviewAccount ? "let me in" : "send me a code") }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(busy || !email.contains("@") || !agreed || (isReviewAccount && password.isEmpty))
+                .disabled(busy || !email.contains("@") || (isReviewAccount && password.isEmpty))
+                terms
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("check your email ✉︎").font(PhFont.bold(22))
-                    Text("enter the code we sent to \(email). (tapping the link on this phone works too.)")
-                        .font(PhFont.body(17)).fixedSize(horizontal: false, vertical: true)
-                }
                 field("code", text: $code, prompt: "123456")
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
@@ -72,33 +115,23 @@ struct AuthView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy || code.filter(\.isNumber).count < 6)
-                HStack {
-                    Button("different email") { codeSent = false; code = ""; errorText = nil }
-                    Spacer()
-                    Button("resend") { Task { await send() } }
-                }
-                .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                Button("resend") { Task { await send() } }.disabled(busy)
+                    .font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
 
-            if let errorText {
-                Text(errorText).font(PhFont.mono(13))
-            }
-            Spacer()
             if !store.isLive {
                 Text("demo mode: no backend set up, any code works")
                     .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
             }
-        }
-        .foregroundStyle(theme.ink)
-        .readableWidth(560)
-        .phodoPage()
-        .onAppear { errorText = store.loadError }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("done") { focused = false }.font(PhFont.bold(17))
-            }
-        }
+    }
+
+    private func otherEmail() { codeSent = false; code = ""; errorText = nil }
+
+    private func nudge() {
+        focused = false
+        needsTick = true
+        withAnimation(.linear(duration: 0.35)) { nudges += 1 }
     }
 
     /// Apple's own button (its look is an App Store rule), shaped like phodo's other buttons.
@@ -112,8 +145,11 @@ struct AuthView: View {
         .signInWithAppleButtonStyle(theme.isDark ? .white : .black)
         .frame(height: 52)
         .clipShape(Pill())
-        .disabled(busy || !agreed)
-        .opacity(agreed ? 1 : 0.35)
+        .disabled(busy)
+        // not ticked yet: catch the tap and point at the box instead of a dead grey button
+        .overlay {
+            if !agreed { Color.clear.contentShape(Rectangle()).onTapGesture { nudge() } }
+        }
         .accessibilityHint(agreed ? "" : "agree to the terms first")
     }
 
@@ -136,18 +172,22 @@ struct AuthView: View {
     /// Apple requires people to agree to terms that forbid objectionable content.
     private var terms: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button { agreed.toggle() } label: {
+            Button { agreed.toggle(); needsTick = false } label: {
                 Image(systemName: agreed ? "checkmark.square.fill" : "square")
                     .font(.system(size: 22)).foregroundStyle(theme.ink)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("agree to the terms and privacy policy")
             .accessibilityAddTraits(agreed ? .isSelected : [])
+            VStack(alignment: .leading, spacing: 4) {
+            if needsTick { Text("tick this first").font(PhFont.bold(15)) }
             Text("i agree to the [terms](https://phodo.app/terms) and [privacy policy](https://phodo.app/privacy). no bullying, nudity, hate or spam. we remove it and the people who post it.")
                 .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
                 .tint(theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .modifier(Shake(times: CGFloat(nudges)))
     }
 
     private func reviewSignIn() async {
@@ -188,5 +228,17 @@ struct AuthView: View {
         } catch {
             errorText = "that code didn't work — check it or resend"
         }
+    }
+}
+
+/// A quick side-to-side "no" each time `times` goes up by one.
+private struct Shake: GeometryEffect {
+    var times: CGFloat
+    var animatableData: CGFloat {
+        get { times }
+        set { times = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 7 * sin(times * .pi * 6), y: 0))
     }
 }

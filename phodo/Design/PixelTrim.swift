@@ -2,17 +2,76 @@ import SwiftUI
 
 /// Cross-stitch style pixel trims people can put under their name.
 /// Each one is a small repeating tile: "x" = ink, "o" = the theme's accent, "." = empty.
-enum PixelTrim: String, CaseIterable, Identifiable {
-    case hearts, zigzag, diamonds, scallop, sparkles, stitches
+///
+/// A trim is either one of the 6 premade ones (saved by name, like "hearts") or one
+/// you drew yourself (a paid unlock), saved as its pattern: "custom:.o.o/oxxo/.o.o".
+struct PixelTrim: Identifiable, Hashable {
+    /// What's saved on your profile (`name_trim`).
+    let rawValue: String
+    let tile: [String]
 
     var id: String { rawValue }
+    var isCustom: Bool { rawValue.hasPrefix(Self.customPrefix) }
     /// "diamonds" is now drawn as little flowers (the saved name stays, so profiles that
     /// picked it keep working and the database list doesn't change).
-    var label: String { self == .diamonds ? "flowers" : rawValue }
+    var label: String {
+        if isCustom { return "your own" }
+        return rawValue == "diamonds" ? "flowers" : rawValue
+    }
 
-    var tile: [String] {
-        switch self {
-        case .hearts:
+    static let hearts = PixelTrim(preset: "hearts"), zigzag = PixelTrim(preset: "zigzag"),
+               diamonds = PixelTrim(preset: "diamonds"), scallop = PixelTrim(preset: "scallop"),
+               sparkles = PixelTrim(preset: "sparkles"), stitches = PixelTrim(preset: "stitches")
+    /// The free, premade ones, in picker order.
+    static let allCases: [PixelTrim] = [hearts, zigzag, diamonds, scallop, sparkles, stitches]
+
+    // MARK: drawn trims
+
+    static let customPrefix = "custom:"
+    /// The drawing grid: up to 12 pixels across, 6 down (the database allows the same).
+    static let maxWidth = 12, maxHeight = 6
+
+    /// Reads a saved trim: a premade name, or a drawn pattern. "" or anything else → nil.
+    init?(rawValue: String) {
+        if rawValue.hasPrefix(Self.customPrefix) {
+            guard let tile = Self.parse(String(rawValue.dropFirst(Self.customPrefix.count))) else { return nil }
+            self.rawValue = rawValue
+            self.tile = tile
+        } else {
+            guard let tile = Self.presetTile(rawValue) else { return nil }
+            self.rawValue = rawValue
+            self.tile = tile
+        }
+    }
+
+    private init(preset name: String) {
+        rawValue = name
+        tile = Self.presetTile(name)!
+    }
+
+    /// A drawn trim from a grid of pixels ("." "x" "o"). Empty rows at the top and bottom
+    /// are dropped so it sits snug; nil if nothing is drawn.
+    init?(drawing grid: [[Character]]) {
+        var rows = grid.prefix(Self.maxHeight).map { String($0.prefix(Self.maxWidth)).replacingOccurrences(of: " ", with: ".") }
+        while let first = rows.first, !first.contains(where: { $0 != "." }) { rows.removeFirst() }
+        while let last = rows.last, !last.contains(where: { $0 != "." }) { rows.removeLast() }
+        guard !rows.isEmpty else { return nil }
+        self.init(rawValue: Self.customPrefix + rows.joined(separator: "/"))
+    }
+
+    /// "row/row/row" → rows, all padded to the same width. Only ".", "x", "o" allowed.
+    private static func parse(_ body: String) -> [String]? {
+        let rows = body.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard (1...maxHeight).contains(rows.count),
+              rows.allSatisfy({ (1...maxWidth).contains($0.count) && $0.allSatisfy { ".xo".contains($0) } }),
+              rows.contains(where: { $0.contains(where: { $0 != "." }) }) else { return nil }
+        let width = rows.map(\.count).max()!
+        return rows.map { $0.padding(toLength: width, withPad: ".", startingAt: 0) }
+    }
+
+    private static func presetTile(_ name: String) -> [String]? {
+        switch name {
+        case "hearts":
             return [
                 ".oo.oo.....",
                 "ooooooo....",
@@ -21,14 +80,14 @@ enum PixelTrim: String, CaseIterable, Identifiable {
                 "..ooo......",
                 "...o.......",
             ]
-        case .zigzag:
+        case "zigzag":
             return [
                 "o.....",
                 ".o...o",
                 "..o.o.",
                 "...o..",
             ]
-        case .diamonds:   // flowers
+        case "diamonds":   // flowers
             return [
                 "...o......",
                 "..o.o.....",
@@ -37,13 +96,13 @@ enum PixelTrim: String, CaseIterable, Identifiable {
                 "..xxx.....",
                 "...x......",
             ]
-        case .scallop:
+        case "scallop":
             return [
                 ".xxxx.",
                 "x....x",
                 "..o...",
             ]
-        case .sparkles:
+        case "sparkles":
             return [
                 "..o.......",
                 "..o.......",
@@ -51,12 +110,14 @@ enum PixelTrim: String, CaseIterable, Identifiable {
                 "..o.......",
                 "..o.......",
             ]
-        case .stitches:
+        case "stitches":
             return [
                 "x.x.",
                 ".o..",
                 "x.x.",
             ]
+        default:
+            return nil
         }
     }
 }

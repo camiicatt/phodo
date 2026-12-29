@@ -13,14 +13,27 @@ struct ProfileView: View {
     @Environment(\.theme) private var theme
     @State private var mode = 0              // 0 pics, 1 journal, 2 scrapbooks
     @State private var showSettings = false
+    @State private var showFriends = false
     @State private var openDay: OpenDay?
+
+    #if DEBUG
+    init() { _mode = State(initialValue: ShotData.screen == "scrapbooks" ? 2 : 0) }
+    #endif
+
+    /// The friends number comes from the list it opens, so the two always agree.
+    private var stats: ProfileStats {
+        var s = store.myStats
+        s.friends = store.friends.count
+        return s
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                ProfileCover(person: store.me, stats: store.myStats, kaomoji: store.me.face,
+                ProfileCover(person: store.me, stats: stats, kaomoji: store.me.face,
                              trim: PixelTrim(rawValue: store.me.nameTrim),
-                             note: store.me.location, bio: store.me.bio) {
+                             note: store.me.location, bio: store.me.bio,
+                             onFriends: { showFriends = true }) {
                     Button { showSettings = true } label: {
                         Image(systemName: "line.3.horizontal").font(.system(size: 16, weight: .light))
                             .frame(width: 34, height: 34)
@@ -51,8 +64,14 @@ struct ProfileView: View {
             .padding(.top, 12).padding(.bottom, 24)
         }
         .catRefreshable { await store.load() }   // the cat circle instead of the grey spinner
+        .inkScrollBar()
+        .nappingCat("CatLines", width: 130, when: mode == 2 && store.boards.isEmpty)
         .phodoPage()
         .sheet(isPresented: $showSettings) { SettingsSheet().environment(\.theme, theme) }
+        .sheet(isPresented: $showFriends) {
+            FriendsSheet().environment(\.theme, theme.shaded).presentationDetents([.large])
+                .presentationBackground(theme.shade)
+        }
         .sheet(item: $openDay) { open in
             DaySheet(day: open.day).environment(\.theme, theme).presentationDetents([.large])
         }
@@ -99,6 +118,7 @@ struct DaySheet: View {
             }
             .padding(.top, 24).padding(.bottom, 24)
         }
+        .inkScrollBar()
         .phodoPage()
         .holdMenuHost()
     }
@@ -261,17 +281,17 @@ struct SettingsSheet: View {
                                  set: { on in Task { await store.setNotifyRequests(on) } })) {
                 Text("when someone adds me").font(PhFont.body(18))
             }
-            Text("friends' posts ping you. tap the bell on someone to mute them").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
             FieldLabel("feed")
             Toggle(isOn: Binding(get: { feedStyle == "list" }, set: { feedStyle = $0 ? "list" : "grid" })) {
                 Text("one big pic at a time").font(PhFont.body(18))
             }
-            Text("off: two columns, like a pinboard").font(PhFont.mono(12)).foregroundStyle(theme.softInk)
             FieldLabel("camera")
             Toggle(isOn: $saveShots) {
                 Text("save pics I take to my phone").font(PhFont.body(18))
             }
             if store.isOwner { PingEveryone() }
+            FieldLabel("support phodo")
+            TipJar()
             InkLine()
             Button("sign out") { dismiss(); Task { await store.signOut() } }
                 .font(PhFont.mono(15))
@@ -288,6 +308,7 @@ struct SettingsSheet: View {
         .foregroundStyle(theme.ink)
         .padding(.top, 28).padding(.bottom, 24)
         }
+        .inkScrollBar()
         .phodoPage()
         .sheet(isPresented: $editing) { EditProfileSheet().environment(\.theme, theme) }
         .confirmationDialog("delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {

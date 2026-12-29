@@ -21,6 +21,8 @@ struct ProfileCover<Action: View>: View {
     var trim: PixelTrim? = nil
     var note: String = ""
     var bio: String = ""
+    /// Tapping "N friends" (your own profile). nil = just a number.
+    var onFriends: (() -> Void)? = nil
     @ViewBuilder var action: Action
 
     var body: some View {
@@ -44,10 +46,24 @@ struct ProfileCover<Action: View>: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         stat(stats.likes, "♥")
                         stat(stats.saves, "saved")
-                        stat(stats.friends, stats.friends == 1 ? "friend" : "friends")
+                        if let onFriends {
+                            Button(action: onFriends) {
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    friendsStat
+                                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(theme.softInk)
+                                }
+                                // small text, comfortable tap: the extra room doesn't move the layout
+                                .padding(12).contentShape(Rectangle()).padding(-12)
+                            }
+                            .buttonStyle(SquishStyle())
+                            .accessibilityHint("shows your friends")
+                        } else {
+                            friendsStat
+                        }
                     }
                     .padding(.top, 4)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: onFriends == nil ? .combine : .contain)
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
@@ -59,6 +75,8 @@ struct ProfileCover<Action: View>: View {
         }
         .foregroundStyle(theme.ink)
     }
+
+    private var friendsStat: some View { stat(stats.friends, stats.friends == 1 ? "friend" : "friends") }
 
     private func stat(_ n: Int, _ label: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -126,7 +144,8 @@ struct NotebookTabs: View {
                         .padding(.horizontal, 16).frame(height: on ? 42 : 36)
                         .background(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5)
                             .fill(on ? theme.card : theme.chip))
-                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5).strokeBorder(theme.ink, lineWidth: Metrics.line))
+                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5).strokeBorder(theme.ink, lineWidth: Metrics.line)
+                            .padding(.bottom, -Metrics.line))   // its bottom edge is the line underneath, not a second one
                         // the picked tab covers the line under it, so it looks attached
                         .overlay(alignment: .bottom) {
                             if on { Rectangle().fill(theme.card).frame(height: 3).padding(.horizontal, Metrics.line).offset(y: 2) }

@@ -4,6 +4,7 @@ import SwiftUI
 struct PhodoApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     @State private var store = AppStore()
+    @State private var purchases = Purchases()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -15,6 +16,8 @@ struct PhodoApp: App {
         WindowGroup {
             ThemedRoot()
                 .environment(store)
+                .environment(purchases)
+                .task { await purchases.start() }
                 .task {
                     PushDelegate.onToken = { token in Task { await store.savePushToken(token) } }
                     await store.start()
@@ -41,7 +44,7 @@ struct ThemedRoot: View {
             switch store.phase {
             case .loading:
                 theme.bg.ignoresSafeArea()   // the cat intro covers this; no grey spinner
-            case .signedOut: AuthView()
+            case .signedOut: SignedOutView()
             case .needsProfile: OnboardingView()
             case .ready: RootTabView()
             }
@@ -64,7 +67,7 @@ struct ThemedRoot: View {
 }
 
 enum Tab: String, CaseIterable {
-    case explore, today, profile   // explore holds the friends / everyone toggle; scrapbooks live on profile
+    case feed, today, profile   // feed = friends, swipe for everyone; scrapbooks live on profile
 
     var label: String { rawValue }
 }
@@ -80,6 +83,15 @@ struct RootTabView: View {
     /// Closed the weekly recap (so it stops showing until next week).
     @State private var recapClosed = false
     private var showRecap: Bool { !recapClosed && store.recapDue }
+    #if DEBUG
+    init() {   // App Store screenshots open straight on one tab
+        switch ShotData.screen {
+        case "feed": _tab = State(initialValue: .feed)
+        case "profile", "scrapbooks": _tab = State(initialValue: .profile)
+        default: break
+        }
+    }
+    #endif
     /// "later" on the finish-your-profile prompt hides it until this time.
     @AppStorage("finishProfileSnooze") private var finishSnooze: Double = 0
 
@@ -88,7 +100,7 @@ struct RootTabView: View {
             ZStack {
                 Group {
                     switch tab {
-                    case .explore: FriendsFeedView()
+                    case .feed: FriendsFeedView(start: store.feedStart)
                     case .today: TodayView()
                     case .profile: ProfileView()
                     }

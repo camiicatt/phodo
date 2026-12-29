@@ -45,7 +45,7 @@ private struct TintedBand: ViewModifier {
             .padding(.top, 10)
             .background(alignment: .bottom) {
                 theme.sunken
-                    .padding(.horizontal, -Metrics.margin)
+                    .padding(.horizontal, -1000)   // past the edges even on iPad, where the page is a centered column
                     .padding(.top, -400)
             }
     }

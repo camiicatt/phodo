@@ -1,44 +1,44 @@
 import SwiftUI
 
-/// Tab 1: your friends' posts from the last day, or explore (posts shared with "everyone").
+/// The two sides of the feed tab, left to right.
+enum FeedPage: Int, CaseIterable, Identifiable {
+    case friends, everyone
+    var id: Int { rawValue }
+    var title: String { self == .friends ? "friends" : "everyone" }
+}
+
+/// Tab 1: your friends' posts from the last day, and a swipe away, posts shared with
+/// "everyone". Opens on friends (or on everyone, if you haven't added anyone yet).
 struct FriendsFeedView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
-    @State private var mode = 1   // 0 friends, 1 everyone (always opens on everyone)
+    @State private var page: FeedPage?
+    /// How far across the swipe is. Only the header reads it, so the feeds don't redraw as you drag.
+    @State private var swipe = FeedSwipe()
     /// "grid" = two-column masonry, "list" = one big post at a time. Set in settings.
     @AppStorage("feedStyle") private var feedStyle = "grid"
     @State private var showFriends = false
     @State private var showSearch = false
     @Environment(\.scenePhase) private var scenePhase
 
+    init(start: FeedPage = .friends) {
+        _page = State(initialValue: start)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                ScreenHeader(title: mode == 0 ? "friends" : "everyone") {
-                    IconButton(symbol: "person.badge.plus", badge: store.incoming.count) { showFriends = true }
-                        .accessibilityLabel(store.incoming.isEmpty ? "add friends" : "add friends, \(store.incoming.count) requests")
-                }
-                .tintedBand()
-
-                HStack(spacing: 10) {
-                    PillToggle(options: ["friends", "everyone"], selection: $mode)
-                    Spacer(minLength: 0)
-                    IconButton(symbol: "magnifyingglass") { showSearch = true }
-                        .accessibilityLabel("search tags and people")
-                }
-
-                if mode == 0 { friendsFeed } else { exploreFeed }
-            }
-            .foregroundStyle(theme.ink)
-            .padding(.top, 12).padding(.bottom, 24)
+        VStack(spacing: 0) {
+            FeedHeader(page: page ?? .friends, swipe: swipe, requests: store.incoming.count,
+                       pick: go, search: { showSearch = true }, addFriends: { showFriends = true })
+            pages
         }
-        .scrollClipDisabled()   // lets the header band reach the screen edges
-        .catRefreshable { await store.load() }   // the cat circle instead of the grey spinner
-        .phodoPage()
+        .foregroundStyle(theme.ink)
+        .background(theme.bg.ignoresSafeArea())
+        .tint(theme.ink)
+        .sensoryFeedback(.selection, trigger: page)
         // looked at it → those posts aren't "new" anymore next time
-        .onDisappear { if mode == 0 { store.markFeedSeen() } }
-        .onChange(of: mode) { old, _ in if old == 0 { store.markFeedSeen() } }
-        .onChange(of: scenePhase) { _, phase in if phase == .background && mode == 0 { store.markFeedSeen() } }
+        .onDisappear { if page == .friends { store.markFeedSeen() } }
+        .onChange(of: page) { old, _ in if old == .friends { store.markFeedSeen() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background && page == .friends { store.markFeedSeen() } }
         .sheet(isPresented: $showFriends) {
             FriendFinder().environment(\.theme, theme.shaded).presentationDetents([.large])
                 .presentationBackground(theme.shade)
@@ -49,28 +49,102 @@ struct FriendsFeedView: View {
         }
     }
 
+    private func go(_ to: FeedPage) {
+        withAnimation(Motion.page) { page = to }
+    }
+
+    /// Both feeds side by side. Both stay alive, so each keeps its place when you swipe away.
+    private var pages: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(FeedPage.allCases) { p in
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            if p == .friends { friendsFeed } else { exploreFeed }
+                        }
+                        .padding(.horizontal, Metrics.margin)
+                        .padding(.top, 18).padding(.bottom, 24)
+                    }
+                    .catRefreshable { await store.load() }   // the cat circle instead of the grey spinner
+                    .inkScrollBar(outset: 0)
+                    .nappingCat("CatLoaf", width: 160, inset: Metrics.margin,
+                                when: (p == .friends ? store.feed : store.explore).isEmpty)
+                    .containerRelativeFrame(.horizontal)
+                    .id(p)
+                    .accessibilityHidden(page != p)
+                }
+            }
+            .scrollTargetLayout()
+            .onGeometryChange(for: CGFloat.self) { g in
+                // 0 on friends, 1 on everyone, in between while swiping
+                let one = g.size.width / CGFloat(FeedPage.allCases.count)
+                return one > 0 ? -g.frame(in: .named("feedPages")).minX / one : 0
+            } action: { swipe.progress = min(max($0, 0), 1) }
+        }
+        .coordinateSpace(.named("feedPages"))
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $page)
+        .scrollIndicators(.hidden)
+    }
+
     @ViewBuilder
     private var friendsFeed: some View {
         if store.feed.isEmpty && store.friends.isEmpty {
-            emptyState(title: "it's quiet in here", note: "phodo is better with your people",
+            emptyState(title: "it's quiet in here", note: nil,
                        button: "find friends") { showFriends = true }
+            toEveryone
         } else if store.feed.isEmpty {
             emptyState(title: "no one's posted yet", note: "you go first ✌︎", button: nil) {}
+            toEveryone
         } else {
             posts(store.feed)
             endNote("that's everyone ✌︎", "go touch grass")
+            toEveryone
+        }
+    }
+
+    /// Caught up with your friends → slide over to everyone else, if you want to.
+    @ViewBuilder
+    private var toEveryone: some View {
+        if !store.explore.isEmpty {
+            Button { go(.everyone) } label: {
+                HStack(spacing: 8) {
+                    Text("see what everyone's up to")
+                    Image(systemName: "arrow.right").font(.system(size: 14, weight: .regular))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(OutlineButtonStyle())
         }
     }
 
     @ViewBuilder
     private var exploreFeed: some View {
+        if store.friends.isEmpty { addFriendsNudge }
         if store.explore.isEmpty {
-            emptyState(title: "nothing to explore yet",
-                       note: "posts people share with \"everyone\" show up here", button: nil) {}
+            emptyState(title: "nothing here yet",
+                       note: nil, button: nil) {}
         } else {
             posts(store.explore)
             endNote("that's all for now", "hold a post to save it or add someone")
         }
+    }
+
+    /// New here: this is the page you land on, so point at the better half.
+    private var addFriendsNudge: some View {
+        Button { showFriends = true } label: {
+            HStack(spacing: 12) {
+                Text("add your people").font(PhFont.bold(18))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .light)).foregroundStyle(theme.softInk)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous).fill(theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                .strokeBorder(theme.ink, lineWidth: Metrics.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SquishStyle())
     }
 
     /// Grid (masonry, two columns) or list (one big post at a time), per the toggle.
@@ -87,10 +161,10 @@ struct FriendsFeedView: View {
         }
     }
 
-    private func emptyState(title: String, note: String, button: String?, action: @escaping () -> Void) -> some View {
+    private func emptyState(title: String, note: String?, button: String?, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(PhFont.bold(24))
-            Text(note).font(PhFont.mono(14)).foregroundStyle(theme.softInk)
+            if let note { Text(note).font(PhFont.mono(14)).foregroundStyle(theme.softInk) }
             if let button {
                 Button(button, action: action).buttonStyle(PrimaryButtonStyle()).padding(.top, 10)
             }
@@ -108,7 +182,68 @@ struct FriendsFeedView: View {
     }
 }
 
-/// Search by @username, answer requests, see your friends, invite people.
+/// Where the sideways swipe is: 0 = friends, 1 = everyone.
+@MainActor @Observable
+final class FeedSwipe {
+    var progress: CGFloat = 0
+}
+
+/// "friends  everyone" in big type, staying put while the feeds slide underneath. The
+/// words fade and the line under them moves with your finger, so the swipe shows itself.
+private struct FeedHeader: View {
+    @Environment(\.theme) private var theme
+    let page: FeedPage
+    let swipe: FeedSwipe
+    let requests: Int
+    let pick: (FeedPage) -> Void
+    let search: () -> Void
+    let addFriends: () -> Void
+    @State private var widths: [FeedPage: CGFloat] = [:]
+
+    private let gap: CGFloat = 16
+
+    var body: some View {
+        let t = swipe.progress
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: gap) {
+                    ForEach(FeedPage.allCases) { p in
+                        let near = p == .friends ? 1 - t : t       // 1 = this page is showing
+                        Button { pick(p) } label: {
+                            Text(p.title).font(PhFont.title(27)).lineLimit(1).fixedSize()
+                                .opacity(0.38 + 0.62 * near)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[p] = $0 }
+                                .frame(minHeight: 52)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SquishStyle())
+                        .accessibilityAddTraits(page == p ? .isSelected : [])
+                    }
+                }
+                Spacer(minLength: 0)
+                IconButton(symbol: "magnifyingglass", action: search)
+                    .accessibilityLabel("search tags and people")
+                IconButton(symbol: "person.badge.plus", badge: requests, action: addFriends)
+                    .accessibilityLabel(requests == 0 ? "add friends" : "add friends, \(requests) requests")
+            }
+            .padding(.top, 10).padding(.bottom, 8)
+            InkLine()
+                .overlay(alignment: .bottomLeading) {
+                    let a = widths[.friends] ?? 0, b = widths[.everyone] ?? 0
+                    Rectangle().fill(theme.ink)
+                        .frame(width: a + (b - a) * t, height: 4)
+                        .offset(x: (a + gap) * t)
+                }
+        }
+        .foregroundStyle(theme.ink)
+        .padding(.horizontal, Metrics.margin)
+        // the same darker band as the other screens' headers, up under the status bar
+        .background { theme.sunken.padding(.top, -400) }
+    }
+}
+
+/// Add friends: search by @username, answer requests, see who you may know, invite people.
+/// The friends you already have live in `FriendsSheet`, off your profile.
 struct FriendFinder: View {
     @Environment(AppStore.self) private var store
     @Environment(\.theme) private var theme
@@ -118,12 +253,18 @@ struct FriendFinder: View {
     @State private var searching = false
     @State private var viewing: Person?
     @State private var suggested: [Suggestion] = []
+    /// Requests seen while this is open, so one you accept stays put and says "friends ✓".
+    @State private var asked: Set<UUID> = []
+
+    private var requests: [Connection] {
+        store.connections.filter { $0.status == .incoming || ($0.status == .friends && asked.contains($0.id)) }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
-                    Text("your people").font(PhFont.title(34))
+                    Text("add friends").font(PhFont.title(34))
                     Spacer()
                     Button("done") { dismiss() }.font(PhFont.bold(17))
                 }
@@ -140,42 +281,38 @@ struct FriendFinder: View {
                 .task(id: query) { await runSearch() }
 
                 if !query.isEmpty {
+                    // searching: just the results
                     if results.isEmpty && !searching {
                         Text("no one called @\(Username.clean(query)) yet").font(PhFont.mono(13)).foregroundStyle(theme.softInk)
                     }
                     ForEach(results) { person in row(person) }
-                }
-
-                if !store.incoming.isEmpty {
-                    FieldLabel("asked to be friends")
-                    ForEach(store.incoming) { c in row(c.person) }
-                }
-
-                // still shown after you tap "add" (the button turns into "requested")
-                if query.isEmpty && !suggested.isEmpty {
-                    FieldLabel("people you may know")
-                    ForEach(suggested) { s in
-                        row(s.person, note: s.mutual == 1 ? "1 mutual friend" : "\(s.mutual) mutual friends")
+                } else {
+                    if !requests.isEmpty {
+                        FieldLabel("asked to be friends")
+                        ForEach(requests) { c in row(c.person) }
                     }
-                }
 
-                FieldLabel("friends · \(store.friends.count)")
-                if store.friends.isEmpty {
-                    Text("no friends yet. search above or send an invite")
-                        .font(PhFont.mono(13)).foregroundStyle(theme.softInk)
-                }
-                ForEach(store.friends) { c in row(c.person) }
+                    // still shown after you tap "add" (the button turns into "requested")
+                    if !suggested.isEmpty {
+                        FieldLabel("people you may know")
+                        ForEach(suggested) { s in
+                            row(s.person, note: s.mutual == 1 ? "1 mutual friend" : "\(s.mutual) mutual friends")
+                        }
+                    }
 
-                let waiting = store.connections.filter { $0.status == .outgoing }
-                if !waiting.isEmpty {
-                    FieldLabel("waiting on them")
-                    ForEach(waiting) { c in row(c.person) }
+                    let shown = Set(suggested.map(\.person.id))
+                    let waiting = store.connections.filter { $0.status == .outgoing && !shown.contains($0.id) }
+                    if !waiting.isEmpty {
+                        FieldLabel("waiting on them")
+                        ForEach(waiting) { c in row(c.person) }
+                    }
                 }
             }
             .foregroundStyle(theme.ink)
             .padding(.top, 24).padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .inkScrollBar()
         .phodoPage()
         // always there at the bottom while the list scrolls under it
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -191,6 +328,7 @@ struct FriendFinder: View {
             .padding(.bottom, 8)
             .background(theme.bg.ignoresSafeArea())
         }
+        .onChange(of: store.incoming.map(\.id), initial: true) { _, ids in asked.formUnion(ids) }
         .task {
             await store.refreshConnections()
             suggested = await store.suggestions()

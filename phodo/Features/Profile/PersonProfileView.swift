@@ -92,6 +92,7 @@ struct PersonProfileView: View {
             .foregroundStyle(theme.ink)
             .padding(.top, 20).padding(.bottom, 24)
         }
+        .inkScrollBar()
         .phodoPage()
         .sheet(isPresented: $managingFriend) {
             FriendOptionsSheet(person: shown, height: $friendSheetHeight) {

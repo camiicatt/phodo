@@ -20,13 +20,13 @@ actor ImageCache {
     }()
 
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
-    private let folder: URL
+    private nonisolated static let home = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("phodo-images", isDirectory: true)
+    private let folder = ImageCache.home
     private var trimmed = false
     private static let diskLimit = 250 * 1024 * 1024   // bytes on disk before old photos are cleared
 
     init() {
-        folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("phodo-images", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -39,6 +39,18 @@ actor ImageCache {
     nonisolated static func cached(_ url: URL?) -> UIImage? {
         guard let url else { return nil }
         return memory.object(forKey: key(for: url) as NSString)
+    }
+
+    /// Saved on the phone already? Then showing it needs no internet, even if the link has expired.
+    nonisolated static func isOnPhone(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.isFileURL ? url.path : home.appendingPathComponent(fileName(key(for: url))).path)
+    }
+
+    /// Get these ready to show on the very first frame (only ones already on the phone).
+    func warm(_ urls: [URL]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for url in urls where Self.isOnPhone(url) { group.addTask { _ = await self.image(for: url) } }
+        }
     }
 
     /// Memory → disk → download. Two requests for the same photo share one download.
@@ -140,7 +152,10 @@ struct CachedImage<Placeholder: View>: View {
         .task(id: url.map(ImageCache.key(for:))) {
             guard let url else { image = nil; return }
             if let hit = ImageCache.cached(url) { image = hit; return }
+            // only a real download fades in; one that's already on the phone just shows
+            let saved = ImageCache.isOnPhone(url)
             let loaded = await ImageCache.shared.image(for: url)
+            if saved { image = loaded; return }
             fromNetwork = true
             withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }

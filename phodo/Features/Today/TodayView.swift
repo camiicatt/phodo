@@ -60,9 +60,8 @@ struct TodayView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 22) {
-                    ScreenHeader(title: day == .today ? "today" : day.short, trailing: day.header)
+                    ScreenHeader(title: day == .today ? "today" : day.short) { dayButton }
                         .tintedBand()
-                    status
                     composer
                     WeekStrip(selected: day) { picked in
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { forDate = picked.date }
@@ -82,6 +81,7 @@ struct TodayView: View {
             }
         }
         .scrollClipDisabled()   // lets the header band reach the screen edges
+        .inkScrollBar()
         .scrollDismissesKeyboard(.interactively)
         .phodoPage()
         // a firm thunk, then the "done" buzz
@@ -123,43 +123,23 @@ struct TodayView: View {
                     placeholder: "#tag", confirm: "add") { addTag() }
     }
 
-    // MARK: status + day picker
+    // MARK: day picker
 
-    private var status: some View {
-        let count = store.myPosts.filter { $0.day == day }.count
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                if count == 0 {
-                    if day != .today { Text("you missed this one. fill it in?") }
-                } else {
-                    Text("\(day == .today ? "today's" : "this day's") done ✓ · add more anytime")
-                }
+    /// The date, up in the header. Tap it to post for another day.
+    private var dayButton: some View {
+        Button { pickingDay = true } label: {
+            HStack(spacing: 6) {
+                Text(day.header).lineLimit(1).fixedSize()
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
             }
-            .font(PhFont.mono(13)).foregroundStyle(theme.softInk)
-
-            HStack(spacing: 10) {
-                Text("for").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
-                Button { pickingDay = true } label: {
-                    HStack(spacing: 6) {
-                        Text(day == .today ? "today · \(day.short)" : day.short)
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
-                    }
-                    .font(PhFont.mono(15))
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(Pill().fill(theme.chip))
-                    .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
-                    .contentShape(Pill())
-                }
-                .buttonStyle(SquishStyle())
-                .accessibilityLabel("posting for \(day.short). change the day")
-                if day != .today {
-                    Button { forDate = Date() } label: { TagChip(text: "back to today", dashed: true) }
-                        .buttonStyle(SquishStyle())
-                }
-                Spacer(minLength: 0)
-            }
+            .font(PhFont.mono(14)).foregroundStyle(theme.ink)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(Pill().fill(theme.chip))
+            .overlay(Pill().strokeBorder(theme.ink, lineWidth: Metrics.line))
+            .contentShape(Pill())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(SquishStyle())
+        .accessibilityLabel("posting for \(day.short). change the day")
     }
 
     // MARK: composer
@@ -207,7 +187,7 @@ struct TodayView: View {
                         PillToggle(options: visibilities.map(\.label), selection: $visibility)
                             .frame(maxWidth: .infinity)
                         if visibilities[visibility] == .everyone {
-                            Text("anyone on phodo can see this in explore")
+                            Text("anyone on phodo can see this in the feed")
                                 .font(PhFont.mono(12)).foregroundStyle(theme.softInk)
                                 .frame(maxWidth: .infinity)
                         }
@@ -256,7 +236,7 @@ struct TodayView: View {
             TrimFrame(trim: PixelTrim(rawValue: store.me.nameTrim)) {
             VStack(spacing: 18) {
                 Image(systemName: "plus.circle").font(.system(size: 56, weight: .thin))
-                Text(day == .today ? "drop today's pic" : "drop a pic from \(day.short)").font(PhFont.bold(28))
+                Text(day == .today ? "drop today's pic" : "drop a pic").font(PhFont.bold(28))
                     .multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     if CameraPicker.isAvailable && day == .today {
@@ -297,18 +277,9 @@ struct TodayView: View {
     private var dayPosts: some View {
         let posts = store.myPosts.filter { $0.day == day }
         if !posts.isEmpty {
-            VStack(spacing: 14) {
-                HStack {
-                    Text(day == .today ? "today so far" : "\(day.short) so far").font(PhFont.bold(22))
-                    Spacer()
-                    Text("\(posts.count)").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
-                }
-                InkLine()
-                Masonry(items: posts, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.3 }) { post in
-                    PostCard(post: post)
-                }
+            Masonry(items: posts, weight: { ($0.hasPhoto ? $0.aspect : 0.2) + 0.3 }) { post in
+                PostCard(post: post)
             }
-            .padding(.top, 8)
         }
     }
 
@@ -527,13 +498,8 @@ private struct WeekStrip: View {
     }
 
     var body: some View {
-        let posted = days.filter { d in store.myPosts.contains { $0.day == d } }.count
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("this week").font(PhFont.bold(20))
-                Spacer()
-                Text("\(posted)/7").font(PhFont.mono(14)).foregroundStyle(theme.softInk)
-            }
+            Text("this week").font(PhFont.bold(20))
             HStack(spacing: 0) {
                 ForEach(days, id: \.self) { d in
                     Button { pick(d) } label: { dot(d) }
